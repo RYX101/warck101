@@ -437,4 +437,3 @@ document.addEventListener('submit', async (event) => {
     } catch (error) { toast(error.message); }
   }
 });
-ا
