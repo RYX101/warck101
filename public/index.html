@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>نظام تحصيل المحلات</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="loginScreen" class="login-screen">
+    <form id="loginForm" class="login-card">
+      <div class="brand-mark">ح</div><p class="eyebrow">نظام التحصيلات</p>
+      <h1>مرحباً بك</h1><p class="muted">سجّل الدخول للمتابعة إلى لوحة الشركة</p>
+      <label>اسم المستخدم<input id="username" autocomplete="username" required placeholder="admin"></label>
+      <label>كلمة المرور<div class="password-wrap"><input id="password" type="password" autocomplete="current-password" required placeholder="••••••••"><button type="button" id="togglePassword">عرض</button></div></label>
+      <p id="loginError" class="error"></p><button class="primary full" type="submit">تسجيل الدخول</button>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="logo"><div class="brand-mark small">ح</div><div><strong>نظام الحصيلة</strong><span>إدارة المبيعات والصرف</span></div></div>
+      <nav>
+        <button class="nav-item active" data-view="dashboard"><span>▦</span>لوحة المتابعة</button>
+        <button class="nav-item" data-view="stores"><span>⌂</span>المحلات</button>
+        <button class="nav-item" data-view="safe"><span>▣</span>الصندوق</button>
+        <button class="nav-item" data-view="reports"><span>≡</span>التقارير اليومية</button>
+        <button class="nav-item admin-only" data-view="employees"><span>♙</span>العمال والرواتب</button>
+        <button class="nav-item admin-only" data-view="users"><span>♙</span>المستخدمون والصلاحيات</button>
+      </nav>
+      <button id="logoutBtn" class="logout">↪ تسجيل الخروج</button>
+    </aside>
+
+    <main>
+      <header class="topbar"><div><p id="todayLabel"></p><h2 id="viewTitle">لوحة المتابعة</h2></div><div class="profile"><div class="avatar" id="avatar">م</div><div><strong id="userName"></strong><span id="userRole"></span></div></div></header>
+      <section id="dashboardView" class="view active">
+        <div class="summary-grid">
+          <article class="stat-card"><span class="icon green">₪</span><div><p>الكاش في الصندوق</p><strong id="safeCash">0 ر.س</strong></div></article>
+          <article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة</p><strong id="networkTotal">0 ر.س</strong></div></article>
+          <article class="stat-card"><span class="icon amber">⌂</span><div><p>محلات نشطة</p><strong id="activeStores">0</strong></div></article>
+        </div>
+        <div class="privacy-row"><button id="privacyToggle" class="privacy-toggle" type="button" title="إخفاء الأرقام" aria-label="إخفاء الأرقام"><span class="eye-icon" aria-hidden="true">◉</span></button></div>
+        <div class="toolbar"><div><h3>حصيلة المحلات</h3><p class="muted">تحصيلات اليوم ولكل محل</p></div></div>
+        <div id="storeCards" class="store-grid"></div>
+      </section>
+
+      <section id="storesView" class="view"><div class="toolbar"><div><h3>المحلات</h3><p class="muted">إدارة المحلات وحركة التحصيل اليومية</p></div><button id="openStore" class="primary admin-only">＋ محل جديد</button></div><div id="storesTable"></div></section>
+      <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
+      <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3><p class="muted">كل شفت يظهر منفصلاً في التقرير اليومي والملخص الشهري</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
+      <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">الراتب والخصومات وتسليم الراتب من الصندوق</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div><div id="employeesContent"></div></section>
+      <section id="usersView" class="view"><div class="toolbar"><div><h3>المستخدمون</h3><p class="muted">إضافة العمال وتحديد المحلات المتاحة لهم</p></div><button id="openUser" class="primary">＋ مستخدم جديد</button></div><div id="usersTable"></div></section>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

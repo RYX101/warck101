@@ -1,0 +1,686 @@
+import express from 'express';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'change-this-in-production-secret-key-2026');
+if (!JWT_SECRET) throw new Error('JWT_SECRET مطلوب في بيئة الإنتاج');
+const DATA_FILE = path.join(process.cwd(), 'data', 'database.json');
+
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: '20mb' }));
+app.use(cookieParser());
+app.use(express.static(path.join(process.cwd(), 'public')));
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-8', legacyHeaders: false });
+
+function ensureData() {
+  if (!fs.existsSync(DATA_FILE)) {
+    const password = bcrypt.hashSync('Admin123!', 12);
+    const initial = {
+      users: [
+        { id: 'u1', name: 'مدير النظام', username: 'admin', passwordHash: password, role: 'admin', active: true, storeIds: [] }
+      ],
+      stores: [
+        { id: 's1', name: 'محل النخيل', code: 'S-001', active: true, collectors: ['u1'] },
+        { id: 's2', name: 'محل المجد', code: 'S-002', active: true, collectors: ['u1'] }
+      ],
+      collections: [],
+      expenses: [],
+      employees: [],
+      employeeDeductions: [],
+      payrollDeliveries: [],
+      safeTransactions: [],
+      networkTransfers: []
+    };
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
+  } else {
+    const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    let changed = false;
+    if (!Array.isArray(data.users) || data.users.length === 0) {
+      data.users = [{ id: 'u1', name: 'مدير النظام', username: 'admin', passwordHash: bcrypt.hashSync('Admin123!', 12), role: 'admin', active: true, storeIds: [] }];
+      changed = true;
+    }
+    const employeesMissing = !Array.isArray(data.employees);
+    const deductionsMissing = !Array.isArray(data.employeeDeductions);
+    const payrollMissing = !Array.isArray(data.payrollDeliveries);
+    if (employeesMissing) data.employees = [];
+    if (deductionsMissing) data.employeeDeductions = [];
+    if (payrollMissing) data.payrollDeliveries = [];
+    if (Array.isArray(data.employees)) {
+      for (const employee of data.employees) {
+        if (!Array.isArray(employee.storeIds)) { employee.storeIds = []; changed = true; }
+        if (typeof employee.photo !== 'string') { employee.photo = ''; changed = true; }
+      }
+    }
+    changed = changed || employeesMissing || deductionsMissing || payrollMissing;
+    if (Array.isArray(data.stores)) {
+      for (const store of data.stores) {
+        if (!store.shiftType) {
+          store.shiftType = 'شفت واحد';
+          changed = true;
+        }
+      }
+    }
+    if (Array.isArray(data.employeeDeductions)) {
+      for (const deduction of data.employeeDeductions) {
+        if (typeof deduction.photo !== 'string') { deduction.photo = ''; changed = true; }
+      }
+    }
+    if (changed) fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  }
+}
+const pgPool = process.env.DATABASE_URL ? new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: false }
+}) : null;
+
+async function initDatabaseStorage() {
+  if (!pgPool) return;
+  await pgPool.query(`CREATE TABLE IF NOT EXISTS app_state (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  const result = await pgPool.query('SELECT data FROM app_state WHERE id = $1', ['main']);
+  if (result.rows.length) {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(result.rows[0].data, null, 2));
+  } else {
+    ensureData();
+    const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    await pgPool.query(`INSERT INTO app_state (id, data) VALUES ($1, $2::jsonb)
+      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, ['main', JSON.stringify(data)]);
+  }
+}
+
+function readData() { ensureData(); return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
+function writeData(data) {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  if (pgPool) {
+    pgPool.query(`INSERT INTO app_state (id, data) VALUES ($1, $2::jsonb)
+      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, ['main', JSON.stringify(data)]).catch(() => {});
+  }
+}
+function uid(prefix) { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-'); }
+
+function auth(req, res, next) {
+  const token = req.cookies.auth;
+  if (!token) return res.status(401).json({ error: 'يجب تسجيل الدخول' });
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch { res.status(401).json({ error: 'انتهت الجلسة' }); }
+}
+function admin(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'ليس لديك صلاحية' });
+  next();
+}
+function canUseStore(req, storeId) {
+  return req.user.role === 'admin' || (req.user.storeIds || []).includes(storeId);
+}
+
+app.post('/api/login', loginLimiter, (req, res) => {
+  const { username, password } = req.body;
+  const data = readData();
+  const user = data.users.find(u => u.username.toLowerCase() === String(username || '').trim().toLowerCase());
+  if (!user || !user.active || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
+    return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
+  }
+  const token = jwt.sign({ id: user.id, name: user.name, role: user.role, storeIds: user.storeIds || [] }, JWT_SECRET, { expiresIn: '12h' });
+  res.cookie('auth', token, { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 60 * 60 * 1000 });
+  res.json({ name: user.name, role: user.role, storeIds: user.storeIds || [] });
+});
+app.post('/api/logout', auth, (req, res) => { res.clearCookie('auth'); res.json({ ok: true }); });
+app.get('/api/me', auth, (req, res) => res.json(req.user));
+
+app.get('/api/dashboard', auth, (req, res) => {
+  const data = readData();
+  const date = String(req.query.date || today());
+  const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
+  const storeData = stores.map(store => {
+    const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
+    const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
+    const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
+    const network = collections.reduce((sum, c) => sum + Number(c.network), 0);
+    const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
+    const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+    const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
+    return { ...store, cash, network, expense, cashTransferred, remainingCash: 0, collections: collections.length };
+  });
+  const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((s, t) => s + Number(t.amount), 0)
+    - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount), 0);
+  const networkTotal = data.collections.filter(c => c.date === date).reduce((sum, c) => sum + Number(c.network), 0);
+  res.json({ date, stores: storeData, safeCash, networkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+});
+
+app.post('/api/stores', auth, admin, (req, res) => {
+  const data = readData();
+  const name = String(req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'اسم المحل مطلوب' });
+  const shiftType = req.body.shiftType === 'شفتين' ? 'شفتين' : 'شفت واحد';
+  const store = { id: uid('s'), name, code: String(req.body.code || `S-${data.stores.length + 1}`).trim(), shiftType, active: true, collectors: [] };
+  data.stores.push(store); writeData(data); res.status(201).json(store);
+});
+
+app.post('/api/collections', auth, (req, res) => {
+  const { storeId, date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح' } = req.body;
+  if (!canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  const data = readData();
+  const store = data.stores.find(s => s.id === storeId && s.active);
+  if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  store.shiftType = store.shiftType || 'شفت واحد';
+  const allowedShifts = store.shiftType === 'شفتين'
+    ? ['الشفت الأول', 'الشفت الثاني']
+    : ['مفتوح', 'الشفت الأول'];
+  if (!allowedShifts.includes(String(shift))) {
+    return res.status(400).json({ error: 'الشفت غير متاح لهذا المحل' });
+  }
+  const cashAmount = Number(cash);
+  const networkAmount = Number(network);
+  const expenseAmount = Number(expense);
+  if (!Number.isFinite(cashAmount) || !Number.isFinite(networkAmount) || !Number.isFinite(expenseAmount) || cashAmount < 0 || networkAmount < 0 || expenseAmount < 0) {
+    return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
+  }
+  const recordDate = date || today();
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, collectorId: req.user.id, collectorName: req.user.name, createdAt: new Date().toISOString() };
+  data.collections.push(record);
+
+  if (cashAmount > 0) {
+    data.safeTransactions.push({
+      id: uid('t'), type: 'transfer', amount: cashAmount, storeId,
+      date: recordDate, note: 'ترحيل تلقائي عند تسجيل التحصيل', recipient: '',
+      userId: req.user.id, collectionId: record.id, automatic: true,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  writeData(data);
+  res.status(201).json({ ...record, automaticCashTransfer: cashAmount });
+});
+
+app.post('/api/expenses', auth, (req, res) => {
+  const { storeId, date, amount, category = 'مصروف يومي', note = '' } = req.body;
+  if (!canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  const amountNumber = Number(amount);
+  if (!Number.isFinite(amountNumber) || amountNumber <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
+  const data = readData();
+  const record = { id: uid('e'), storeId, date: date || today(), amount: amountNumber, category, note: String(note).trim(), userId: req.user.id, createdAt: new Date().toISOString() };
+  data.expenses.push(record); writeData(data); res.status(201).json(record);
+});
+
+app.post('/api/safe/transaction', auth, (req, res) => {
+  const { type, amount, storeId = null, date, note = '', recipient = '', destination = '' } = req.body;
+  if (!['transfer', 'withdrawal'].includes(type)) return res.status(400).json({ error: 'نوع العملية غير صحيح' });
+  if (type === 'transfer') {
+    return res.status(400).json({ error: 'الكاش يُرحّل للصندوق تلقائياً عند حفظ التحصيل ولا يحتاج ترحيلاً يدوياً' });
+  }
+  if (type === 'transfer' && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  if (type === 'withdrawal' && req.user.role !== 'admin') return res.status(403).json({ error: 'السحب متاح للمدير فقط' });
+  const amountNumber = Number(amount);
+  if (!Number.isFinite(amountNumber) || amountNumber <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
+  const data = readData();
+  if (type === 'withdrawal') {
+    if (!['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'].includes(destination)) return res.status(400).json({ error: 'اختر جهة السحب' });
+    if (!String(note).trim()) return res.status(400).json({ error: 'البيان مطلوب للسحب' });
+    const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
+      - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0);
+    if (amountNumber > safeCash) return res.status(400).json({ error: `المبلغ أكبر من رصيد الصندوق (${safeCash} ر.س)` });
+  }
+  const record = { id: uid('t'), type, amount: amountNumber, storeId, date: date || today(), destination: String(destination).trim(), note: String(note).trim(), recipient: String(recipient).trim(), userId: req.user.id, createdAt: new Date().toISOString() };
+  data.safeTransactions.push(record); writeData(data); res.status(201).json(record);
+});
+
+app.get('/api/reports/daily', auth, (req, res) => {
+  const date = String(req.query.date || today());
+  const data = readData();
+  const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
+  const report = stores.map(store => {
+    const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
+    const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
+    const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
+    const network = collections.reduce((sum, c) => sum + Number(c.network), 0);
+    const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
+    const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+    const transferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
+    return { store, cash, network, expense, transferred, remaining: 0, collections, expenses };
+  });
+  res.json({ date, report });
+});
+
+app.post('/api/users', auth, admin, (req, res) => {
+  const data = readData();
+  const { name, username, password, role = 'collector', storeIds = [] } = req.body;
+  if (!name || !username || !password) return res.status(400).json({ error: 'جميع حقول المستخدم مطلوبة' });
+  if (String(password).length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (data.users.some(u => u.username.toLowerCase() === String(username).trim().toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
+  const user = { id: uid('u'), name: String(name).trim(), username: String(username).trim(), passwordHash: bcrypt.hashSync(password, 12), role: role === 'admin' ? 'admin' : 'collector', active: true, storeIds: Array.isArray(storeIds) ? storeIds : [] };
+  data.users.push(user); writeData(data); res.status(201).json(user);
+});
+
+app.put('/api/users/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const user = data.users.find(u => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
+  const { name, username, password, role, storeIds, active } = req.body;
+  if (username && data.users.some(u => u.id !== user.id && u.username.toLowerCase() === String(username).trim().toLowerCase())) {
+    return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
+  }
+  if (password && String(password).length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  user.name = String(name).trim();
+  user.username = String(username).trim();
+  if (password) user.passwordHash = bcrypt.hashSync(password, 12);
+  user.role = role === 'admin' ? 'admin' : 'collector';
+  user.active = active !== undefined ? Boolean(active) : true;
+  user.storeIds = Array.isArray(storeIds) ? storeIds : [];
+  writeData(data);
+  res.json(user);
+});
+
+app.get('/api/users', auth, admin, (req, res) => {
+  const data = readData();
+  res.json(data.users);
+});
+
+app.get('/api/users/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const user = data.users.find(u => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: 'المستخدم غير موجود' });
+  res.json(user);
+});
+
+app.delete('/api/users/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const userIndex = data.users.findIndex(u => u.id === req.params.id);
+  if (userIndex === -1) return res.status(404).json({ error: 'المستخدم غير موجود' });
+  if (data.users[userIndex].id === req.user.id) return res.status(400).json({ error: 'لا يمكن حذف حسابك الحالي' });
+  const remainingAdmins = data.users.filter(u => u.active && u.role === 'admin' && u.id !== req.params.id);
+  if (data.users[userIndex].role === 'admin' && remainingAdmins.length === 0) return res.status(400).json({ error: 'يجب إبقاء مدير واحد نشط على الأقل' });
+  data.users.splice(userIndex, 1);
+  writeData(data);
+  res.json({ ok: true });
+});
+
+app.get('/api/stores', auth, (req, res) => {
+  const data = readData();
+  const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
+  res.json(stores);
+});
+
+app.get('/api/stores/:id', auth, (req, res) => {
+  const data = readData();
+  const store = data.stores.find(s => s.id === req.params.id);
+  if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  res.json(store);
+});
+
+app.put('/api/stores/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const store = data.stores.find(s => s.id === req.params.id);
+  if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  const { name, code, active, collectors, shiftType } = req.body;
+  store.name = String(name).trim();
+  store.code = String(code).trim();
+  store.shiftType = shiftType === 'شفتين' ? 'شفتين' : 'شفت واحد';
+  store.active = active !== undefined ? Boolean(active) : true;
+  store.collectors = Array.isArray(collectors) ? collectors : [];
+  writeData(data);
+  res.json(store);
+});
+
+app.delete('/api/stores/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const store = data.stores.find(s => s.id === req.params.id);
+  if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  store.active = false;
+  writeData(data);
+  res.json({ ok: true });
+});
+
+app.get('/api/collections', auth, (req, res) => {
+  const data = readData();
+  const collections = data.collections.filter(c => canUseStore(req, c.storeId));
+  res.json(collections);
+});
+
+app.get('/api/collections/:id', auth, (req, res) => {
+  const data = readData();
+  const collection = data.collections.find(c => c.id === req.params.id);
+  if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
+  res.json(collection);
+});
+
+app.put('/api/collections/:id', auth, (req, res) => {
+  const data = readData();
+  const collection = data.collections.find(c => c.id === req.params.id);
+  if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  const { storeId, date, cash, network, expense, expenseDescription, note, shift } = req.body;
+  if (storeId && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+
+  const nextCash = cash !== undefined ? Number(cash) : collection.cash;
+  const nextNetwork = network !== undefined ? Number(network) : collection.network;
+  const nextExpense = expense !== undefined ? Number(expense) : Number(collection.expense || 0);
+  if (!Number.isFinite(nextCash) || !Number.isFinite(nextNetwork) || !Number.isFinite(nextExpense) || nextCash < 0 || nextNetwork < 0 || nextExpense < 0) {
+    return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
+  }
+
+  collection.storeId = storeId || collection.storeId;
+  collection.date = date || collection.date;
+  collection.cash = nextCash;
+  collection.network = nextNetwork;
+  collection.expense = nextExpense;
+  collection.expenseDescription = expenseDescription !== undefined ? String(expenseDescription).trim() : (collection.expenseDescription || '');
+  collection.note = note !== undefined ? String(note).trim() : collection.note;
+  collection.shift = shift !== undefined ? shift : collection.shift;
+  collection.updatedAt = new Date().toISOString();
+
+  const transferIndex = data.safeTransactions.findIndex(t => t.collectionId === collection.id && t.automatic);
+  if (nextCash > 0) {
+    const transfer = {
+      id: transferIndex >= 0 ? data.safeTransactions[transferIndex].id : uid('t'),
+      type: 'transfer', amount: nextCash, storeId: collection.storeId,
+      date: collection.date, note: 'ترحيل تلقائي عند تسجيل التحصيل', recipient: '',
+      userId: req.user.id, collectionId: collection.id, automatic: true,
+      createdAt: transferIndex >= 0 ? data.safeTransactions[transferIndex].createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    if (transferIndex >= 0) data.safeTransactions[transferIndex] = transfer;
+    else data.safeTransactions.push(transfer);
+  } else if (transferIndex >= 0) {
+    data.safeTransactions.splice(transferIndex, 1);
+  }
+
+  writeData(data);
+  res.json(collection);
+});
+
+app.delete('/api/collections/:id', auth, (req, res) => {
+  const data = readData();
+  const collectionIndex = data.collections.findIndex(c => c.id === req.params.id);
+  if (collectionIndex === -1) return res.status(404).json({ error: 'السجل غير موجود' });
+  const collection = data.collections[collectionIndex];
+  if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  data.collections.splice(collectionIndex, 1);
+  data.safeTransactions = data.safeTransactions.filter(t => t.collectionId !== collection.id);
+  writeData(data);
+  res.json({ ok: true });
+});
+
+app.get('/api/expenses', auth, (req, res) => {
+  const data = readData();
+  const expenses = data.expenses.filter(e => canUseStore(req, e.storeId));
+  res.json(expenses);
+});
+
+app.get('/api/expenses/:id', auth, (req, res) => {
+  const data = readData();
+  const expense = data.expenses.find(e => e.id === req.params.id);
+  if (!expense) return res.status(404).json({ error: 'السجل غير موجود' });
+  res.json(expense);
+});
+
+app.put('/api/expenses/:id', auth, (req, res) => {
+  const data = readData();
+  const expense = data.expenses.find(e => e.id === req.params.id);
+  if (!expense) return res.status(404).json({ error: 'السجل غير موجود' });
+  const { storeId, date, amount, category, note } = req.body;
+  if (storeId && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  expense.storeId = storeId || expense.storeId;
+  expense.date = date || expense.date;
+  if (amount !== undefined) {
+    const amountNumber = Number(amount);
+    if (!Number.isFinite(amountNumber) || amountNumber <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
+    expense.amount = amountNumber;
+  }
+  expense.category = category !== undefined ? category : expense.category;
+  expense.note = note !== undefined ? String(note).trim() : expense.note;
+  expense.updatedAt = new Date().toISOString();
+  writeData(data);
+  res.json(expense);
+});
+
+app.delete('/api/expenses/:id', auth, (req, res) => {
+  const data = readData();
+  const expenseIndex = data.expenses.findIndex(e => e.id === req.params.id);
+  if (expenseIndex === -1) return res.status(404).json({ error: 'السجل غير موجود' });
+  data.expenses.splice(expenseIndex, 1);
+  writeData(data);
+  res.json({ ok: true });
+});
+
+app.get('/api/safe/transactions', auth, (req, res) => {
+  const data = readData();
+  const transactions = data.safeTransactions.filter(t => canUseStore(req, t.storeId));
+  res.json(transactions);
+});
+
+app.get('/api/safe/transactions/:id', auth, (req, res) => {
+  const data = readData();
+  const transaction = data.safeTransactions.find(t => t.id === req.params.id);
+  if (!transaction) return res.status(404).json({ error: 'السجل غير موجود' });
+  res.json(transaction);
+});
+
+app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const transaction = data.safeTransactions.find(t => t.id === req.params.id);
+  if (!transaction) return res.status(404).json({ error: 'السجل غير موجود' });
+  const { type, amount, storeId, date, note, recipient, destination } = req.body;
+  if (type === 'transfer' && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  if (type === 'withdrawal' && req.user.role !== 'admin') return res.status(403).json({ error: 'السحب متاح للمدير فقط' });
+  transaction.type = type;
+  const nextAmount = Number(amount);
+  if (!Number.isFinite(nextAmount) || nextAmount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون أكبر من صفر' });
+  if (type === 'withdrawal') {
+    if (!['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'].includes(destination)) return res.status(400).json({ error: 'اختر جهة السحب' });
+    if (!String(note).trim()) return res.status(400).json({ error: 'البيان مطلوب للسحب' });
+    const dataAmount = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
+      - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount) - (t.id === transaction.id ? Number(t.amount) : 0), 0);
+    const available = dataAmount + Number(transaction.amount);
+    if (nextAmount > available) return res.status(400).json({ error: `المبلغ أكبر من رصيد الصندوق (${available} ر.س)` });
+  }
+  transaction.amount = nextAmount;
+  transaction.storeId = storeId;
+  transaction.date = date || transaction.date;
+  transaction.note = String(note).trim();
+  transaction.recipient = String(recipient || '').trim();
+  if (destination !== undefined) transaction.destination = String(destination).trim();
+  transaction.updatedAt = new Date().toISOString();
+  writeData(data);
+  res.json(transaction);
+});
+
+app.delete('/api/safe/transactions/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const transactionIndex = data.safeTransactions.findIndex(t => t.id === req.params.id);
+  if (transactionIndex === -1) return res.status(404).json({ error: 'السجل غير موجود' });
+  data.safeTransactions.splice(transactionIndex, 1);
+  writeData(data);
+  res.json({ ok: true });
+});
+
+app.get('/api/employees', auth, admin, (req, res) => {
+  const data = readData();
+  const month = String(req.query.month || today().slice(0, 7));
+  const employees = data.employees.filter(e => e.active).map(employee => {
+    const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
+    const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
+    return { ...employee, month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
+  });
+  res.json(employees);
+});
+
+app.post('/api/employees', auth, admin, (req, res) => {
+  const data = readData();
+  const name = String(req.body.name || '').trim();
+  const salary = Number(req.body.salary);
+  if (!name) return res.status(400).json({ error: 'اسم العامل مطلوب' });
+  if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
+  const storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
+  const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
+  const employee = { id: uid('w'), name, salary, storeIds, photo, active: true, createdAt: new Date().toISOString() };
+  data.employees.push(employee); writeData(data); res.status(201).json(employee);
+});
+
+app.put('/api/employees/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const name = String(req.body.name || '').trim();
+  const salary = Number(req.body.salary);
+  if (!name) return res.status(400).json({ error: 'اسم العامل مطلوب' });
+  if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
+  employee.name = name;
+  employee.salary = salary;
+  employee.storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
+  if (typeof req.body.photo === 'string') employee.photo = req.body.photo;
+  if (req.body.photoZoom !== undefined) employee.photoZoom = Number(req.body.photoZoom) || 1;
+  employee.active = req.body.active !== undefined ? Boolean(req.body.active) : true;
+  employee.updatedAt = new Date().toISOString();
+  writeData(data); res.json(employee);
+});
+
+app.delete('/api/employees/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  employee.active = false;
+  employee.updatedAt = new Date().toISOString();
+  writeData(data); res.json({ ok: true });
+});
+
+app.get('/api/employees/:id/details', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const month = String(req.query.month || today().slice(0, 7));
+  const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month);
+  const deliveries = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month);
+  const deductionsTotal = deductions.reduce((sum, d) => sum + Number(d.amount), 0);
+  const paid = deliveries.reduce((sum, p) => sum + Number(p.amount), 0);
+  res.json({ ...employee, month, deductions, deliveries, deductionsTotal, paid, remaining: Number(employee.salary) - deductionsTotal - paid });
+});
+
+app.post('/api/employees/:id/deductions', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const amount = Number(req.body.amount);
+  const month = String(req.body.month || today().slice(0, 7));
+  const description = String(req.body.description || '').trim();
+  const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'الخصم يجب أن يكون رقماً أكبر من صفر' });
+  if (!description) return res.status(400).json({ error: 'سبب الخصم مطلوب' });
+  if (!photo) return res.status(400).json({ error: 'صورة الخصم مطلوبة' });
+  const deduction = { id: uid('d'), employeeId: employee.id, month, amount, description, photo, date: req.body.date || today(), createdAt: new Date().toISOString() };
+  data.employeeDeductions.push(deduction); writeData(data); res.status(201).json(deduction);
+});
+
+app.get('/api/employee-deductions/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const deduction = data.employeeDeductions.find(d => d.id === req.params.id);
+  if (!deduction) return res.status(404).json({ error: 'الخصم غير موجود' });
+  res.json(deduction);
+});
+
+app.put('/api/employee-deductions/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const deduction = data.employeeDeductions.find(d => d.id === req.params.id);
+  if (!deduction) return res.status(404).json({ error: 'الخصم غير موجود' });
+  const amount = Number(req.body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'الخصم يجب أن يكون رقماً أكبر من صفر' });
+  if (!String(req.body.description || '').trim()) return res.status(400).json({ error: 'سبب الخصم مطلوب' });
+  deduction.amount = amount;
+  deduction.description = String(req.body.description).trim();
+  deduction.date = req.body.date || deduction.date;
+  if (typeof req.body.photo === 'string' && req.body.photo) deduction.photo = req.body.photo;
+  deduction.updatedAt = new Date().toISOString();
+  writeData(data); res.json(deduction);
+});
+
+app.delete('/api/employee-deductions/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const index = data.employeeDeductions.findIndex(d => d.id === req.params.id);
+  if (index === -1) return res.status(404).json({ error: 'الخصم غير موجود' });
+  data.employeeDeductions.splice(index, 1); writeData(data); res.json({ ok: true });
+});
+
+app.post('/api/employees/:id/payroll-deliveries', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const month = String(req.body.month || today().slice(0, 7));
+  const amount = Number(req.body.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
+  const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
+  const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
+  const remaining = Number(employee.salary) - deductions - paid;
+  if (amount > remaining) return res.status(400).json({ error: `المبلغ أكبر من الراتب المتبقي (${remaining} ر.س)` });
+  const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0) - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0);
+  if (amount > safeCash) return res.status(400).json({ error: `رصيد الصندوق غير كافٍ (${safeCash} ر.س)` });
+  const delivery = { id: uid('p'), employeeId: employee.id, employeeName: employee.name, month, amount, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
+  data.payrollDeliveries.push(delivery);
+  data.safeTransactions.push({ id: uid('t'), type: 'withdrawal', amount, storeId: null, date: delivery.date, destination: 'رواتب العمال', note: `راتب ${employee.name} - ${month}${delivery.note ? ` - ${delivery.note}` : ''}`, recipient: employee.name, employeeId: employee.id, payrollDeliveryId: delivery.id, userId: req.user.id, createdAt: new Date().toISOString() });
+  writeData(data); res.status(201).json(delivery);
+});
+
+app.delete('/api/payroll-deliveries/:id', auth, admin, (req, res) => {
+  const data = readData();
+  const index = data.payrollDeliveries.findIndex(p => p.id === req.params.id);
+  if (index === -1) return res.status(404).json({ error: 'تسليم الراتب غير موجود' });
+  data.payrollDeliveries.splice(index, 1);
+  data.safeTransactions = data.safeTransactions.filter(t => t.payrollDeliveryId !== req.params.id);
+  writeData(data); res.json({ ok: true });
+});
+
+app.get('/api/reports/monthly', auth, (req, res) => {
+  const data = readData();
+  const month = String(req.query.month || today().slice(0, 7));
+  const storeId = String(req.query.storeId || '');
+  const stores = data.stores.filter(s => s.active && canUseStore(req, s.id) && (!storeId || s.id === storeId));
+  const report = stores.map(store => {
+    const dateSet = new Set();
+    data.collections.filter(c => c.storeId === store.id && c.date.startsWith(month)).forEach(c => dateSet.add(c.date));
+    data.expenses.filter(e => e.storeId === store.id && e.date.startsWith(month)).forEach(e => dateSet.add(e.date));
+    const rows = [...dateSet].sort().map(date => {
+      const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
+      const firstShift = collections.find(c => c.shift === 'الشفت الأول' || c.shift === 'مفتوح') || {};
+      const secondShift = collections.find(c => c.shift === 'الشفت الثاني') || {};
+      const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
+      const expense = collectionExpense + data.expenses.filter(e => e.storeId === store.id && e.date === date).reduce((sum, e) => sum + Number(e.amount), 0);
+      const expenseDescription = collections.map(c => c.expenseDescription).filter(Boolean).join('، ') || '—';
+      const day = new Intl.DateTimeFormat('ar-SA', { weekday: 'long', timeZone: 'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`));
+      return {
+        date,
+        day,
+        cash1: Number(firstShift.cash || 0),
+        network1: Number(firstShift.network || 0),
+        cash2: Number(secondShift.cash || 0),
+        network2: Number(secondShift.network || 0),
+        expense,
+        expenseDescription
+      };
+    });
+    const totals = rows.reduce((sum, row) => ({ cash1: sum.cash1 + row.cash1, network1: sum.network1 + row.network1, cash2: sum.cash2 + row.cash2, network2: sum.network2 + row.network2, expense: sum.expense + row.expense }), { cash1: 0, network1: 0, cash2: 0, network2: 0, expense: 0 });
+    return { store, rows, totals };
+  });
+  res.json({ month, report });
+});
+
+ensureData();
+app.get('/health', (req, res) => res.json({ ok: true, database: pgPool ? 'postgresql' : 'json' }));
+await initDatabaseStorage();
+app.listen(PORT, () => {
+  console.log(`Server is running on http://localhost:${PORT}`);
+});

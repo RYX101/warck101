@@ -1,0 +1,439 @@
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+let me = null;
+let dashboardData = null;
+let privacyMode = false;
+
+function applyPrivacy() {
+  const elements = [$('#safeCash'), $('#networkTotal')];
+  elements.forEach((element) => {
+    if (!element) return;
+    if (privacyMode) {
+      if (!element.dataset.privateOriginal) element.dataset.privateOriginal = element.innerHTML;
+      element.textContent = '••••••';
+    } else if (element.dataset.privateOriginal) {
+      element.innerHTML = element.dataset.privateOriginal;
+      delete element.dataset.privateOriginal;
+    }
+  });
+}
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-');
+const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(Number(n) || 0);
+
+async function api(url, options = {}) {
+  const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'حدث خطأ غير متوقع');
+  return data;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+function toast(message) {
+  const element = $('#toast');
+  element.textContent = message;
+  element.classList.add('show');
+  setTimeout(() => element.classList.remove('show'), 2600);
+}
+
+$('#privacyToggle').onclick = () => {
+  privacyMode = !privacyMode;
+  const button = $('#privacyToggle');
+  if (!button) return;
+  button.classList.toggle('active', privacyMode);
+  button.title = privacyMode ? 'إظهار الأرقام' : 'إخفاء الأرقام';
+  button.setAttribute('aria-label', privacyMode ? 'إظهار الأرقام' : 'إخفاء الأرقام');
+  applyPrivacy();
+};
+
+$('#togglePassword').onclick = () => {
+  const input = $('#password');
+  input.type = input.type === 'password' ? 'text' : 'password';
+  $('#togglePassword').textContent = input.type === 'password' ? 'عرض' : 'إخفاء';
+};
+
+$('#loginForm').onsubmit = async (event) => {
+  event.preventDefault();
+  $('#loginError').textContent = '';
+  try {
+    const user = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('#username').value, password: $('#password').value }) });
+    me = user;
+    $('#loginScreen').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    initApp();
+  } catch (error) { $('#loginError').textContent = error.message; }
+};
+
+async function initApp() {
+  me = await api('/api/me');
+  $('#userName').textContent = me.name;
+  $('#userRole').textContent = me.role === 'admin' ? 'مدير النظام' : 'عامل تحصيل';
+  $('#avatar').textContent = me.name.slice(0, 1);
+  $('#todayLabel').textContent = new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
+  $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
+  await loadDashboard();
+}
+
+async function loadDashboard(date = today) {
+  dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
+  $('#safeCash').textContent = money(dashboardData.safeCash);
+  $('#networkTotal').textContent = money(dashboardData.networkTotal);
+  $('#activeStores').textContent = dashboardData.stores.length;
+  const cards = dashboardData.stores.map((store) => `
+    <article class="store-card">
+      <div class="store-head">
+        <div class="store-name"><div class="store-logo">${escapeHtml(store.name.slice(0, 1))}</div><div><strong>${escapeHtml(store.name)}</strong><p>${escapeHtml(store.code)}</p></div></div>
+      </div>
+      <div class="store-actions" style="margin-top:14px">
+        <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
+      </div>
+    </article>`).join('');
+  $('#storeCards').innerHTML = cards || '<div class="panel empty">لا توجد محلات متاحة لك</div>';
+  applyPrivacy();
+}
+
+$$('.nav-item').forEach((button) => button.onclick = () => switchView(button.dataset.view));
+function switchView(name) {
+  $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
+  $$('.view').forEach((view) => view.classList.remove('active'));
+  $(`#${name}View`).classList.add('active');
+  $('#viewTitle').textContent = { dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', users: 'المستخدمون والصلاحيات' }[name];
+  if (name === 'stores') loadStores();
+  if (name === 'safe') loadSafe();
+  if (name === 'reports') { populateReportFilters().then(loadReport); }
+  if (name === 'users') loadUsers();
+  if (name === 'employees') loadEmployees();
+}
+
+async function loadStores() {
+  if (!dashboardData) await loadDashboard();
+  $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="editStore('${store.id}')">تعديل</button> <button class="secondary" onclick="deleteStore('${store.id}','${escapeHtml(store.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+async function loadSafe() {
+  const data = await api(`/api/dashboard?date=${today}`);
+  const transactions = await api('/api/safe/transactions');
+  const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const destinations = ['مندوب', 'رواتب العمال', 'سحب شخصي', 'صرف منزلي'];
+  const tables = destinations.map(destination => {
+    const rows = withdrawals.filter(transaction => (transaction.destination || 'غير محدد') === destination);
+    if (!rows.length) return '';
+    const total = rows.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const body = rows.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
+    return `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(destination)}</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>البيان</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody><tfoot><tr><th colspan="1">الإجمالي</th><th>${money(total)}</th><th colspan="3"></th></tr></tfoot></table></div>`;
+  }).join('');
+  const unspecified = withdrawals.filter(transaction => !destinations.includes(transaction.destination));
+  let unspecifiedTable = '';
+  if (unspecified.length) {
+    const total = unspecified.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+    const body = unspecified.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
+    unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>البيان</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  }
+  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المسجلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || '<div class="panel empty" style="margin-top:16px">لا توجد سحوبات مسجلة</div>'}${tables ? unspecifiedTable : ''}`;
+}
+
+async function populateReportFilters() {
+  const stores = dashboardData?.stores || await api('/api/stores');
+  $('#reportStore').innerHTML = '<option value="">كل المحلات</option>' + stores.map(store => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
+  $('#reportDate').value = today;
+  $('#reportMonth').value = today.slice(0, 7);
+  $('#reportStore').onchange = loadReport;
+  $('#reportDate').onchange = loadReport;
+  $('#reportMonth').onchange = loadReport;
+}
+
+async function loadReport() {
+  if (!$('#reportMonth').value) await populateReportFilters();
+  const month = $('#reportMonth').value || today.slice(0, 7);
+  const date = $('#reportDate').value || today;
+  const storeId = $('#reportStore').value || '';
+  const daily = await api(`/api/reports/daily?date=${encodeURIComponent(date)}`);
+  const filteredDaily = daily.report.filter(row => !storeId || row.store.id === storeId);
+  const dailySections = filteredDaily.map(row => {
+    const firstShift = row.collections.find(collection => collection.shift === 'الشفت الأول' || collection.shift === 'مفتوح') || {};
+    const secondShift = row.collections.find(collection => collection.shift === 'الشفت الثاني') || {};
+    const expense = row.collections.reduce((sum, collection) => sum + Number(collection.expense || 0), 0);
+    const expenseDescription = row.collections.map(collection => collection.expenseDescription).filter(Boolean).join('، ') || '—';
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>`;
+  }).join('');
+  const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
+  const sections = data.report.map(section => {
+    const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div>`;
+  }).join('');
+  const collections = await api('/api/collections');
+  const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
+  const detailRows = collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)).map(collection => {
+    const store = (dashboardData?.stores || []).find(item => item.id === collection.storeId);
+    return `<tr><td>${escapeHtml(store?.name || '—')}</td><td>${escapeHtml(collection.date)}</td><td><strong>${escapeHtml(collection.shift || 'مفتوح')}</strong></td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td><td><button class="secondary" onclick="editCollection('${collection.id}')">تعديل</button> <button class="secondary" onclick="deleteCollection('${collection.id}')">حذف</button></td></tr>`;
+  }).join('');
+  $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3><p class="muted">كل شفت في صف مستقل</p></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div></div>${sections}<div class="panel table-wrap"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>سجلات التحصيل القابلة للتعديل والحذف</strong></div><table class="table"><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th><th>الإجراءات</th></tr></thead><tbody>${detailRows || '<tr><td colspan="8" class="empty">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></div>`;
+}
+
+async function loadEmployees() {
+  if (me.role !== 'admin') return;
+  if (!$('#employeesMonth').value) $('#employeesMonth').value = today.slice(0, 7);
+  const month = $('#employeesMonth').value;
+  const employees = await api(`/api/employees?month=${encodeURIComponent(month)}`);
+  const sections = await Promise.all(employees.map(async employee => {
+    const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
+    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
+    const deliveryRows = details.deliveries.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${money(p.amount)}</td><td>${escapeHtml(p.note || '—')}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
+    const branchNames = (employee.storeIds || []).map(id => (dashboardData?.stores || []).find(store => store.id === id)?.name).filter(Boolean);
+    const photoZoom = Number(employee.photoZoom || 1);
+    const photo = employee.photo
+      ? `<div style="width:54px;height:54px;border-radius:50%;overflow:hidden"><img src="${employee.photo}" alt="${escapeHtml(employee.name)}" style="width:54px;height:54px;border-radius:50%;object-fit:cover;transform:scale(${photoZoom});border:2px solid #e7ecf1"></div>`
+      : `<div class="avatar" style="width:54px;height:54px">${escapeHtml(employee.name.slice(0,1))}</div>`;
+    return `<div class="panel" style="margin-bottom:16px;padding:16px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="display:flex;align-items:center;gap:10px">${photo}<div><strong>${escapeHtml(employee.name)}</strong><div class="muted" style="font-size:13px">الراتب الأساسي: ${money(employee.salary)}</div><div class="muted" style="font-size:12px">الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</div></div></div><div style="display:flex;gap:8px"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="summary-grid" style="grid-template-columns:repeat(3,1fr)"><article class="stat-card"><div><p>الخصومات</p><strong>${money(details.deductionsTotal)}</strong></div></article><article class="stat-card"><div><p>المسلّم</p><strong>${money(details.paid)}</strong></div></article><article class="stat-card"><div><p>المتبقي</p><strong>${money(details.remaining)}</strong></div></article></div><div class="form-grid" style="margin-top:14px"><div class="panel table-wrap"><div style="padding:12px"><strong>الخصومات</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th></th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div><div class="panel table-wrap"><div style="padding:12px"><strong>تسليمات الراتب</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th></th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></div></div>`;
+  }));
+  $('#employeesContent').innerHTML = sections.join('') || '<div class="panel empty">لا يوجد عمال مسجلون</div>';
+}
+
+async function loadUsers() {
+  if (me.role !== 'admin') return;
+  const data = await api('/api/dashboard?date=' + today);
+  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${(data.users || []).map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function openModal(title, body) {
+  $('#modalTitle').textContent = title;
+  $('#modalBody').innerHTML = body;
+  $('#modal').classList.remove('hidden');
+}
+$('#closeModal').onclick = () => $('#modal').classList.add('hidden');
+$('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal').classList.add('hidden'); };
+
+window.openCollection = (storeId = '') => {
+  const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
+  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" value="0" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" value="0" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" value="0" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق، وكل شفت يُسجل في صف منفصل.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
+  const updateCollectionShifts = () => {
+    const store = (dashboardData?.stores || []).find(item => item.id === $('#collectionStoreId').value);
+    $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
+      ? '<option value="الشفت الأول">الشفت الأول</option><option value="الشفت الثاني">الشفت الثاني</option>'
+      : '<option value="مفتوح">مفتوح</option>';
+  };
+  $('#collectionStoreId').onchange = updateCollectionShifts;
+  updateCollectionShifts();
+  $('#collectionForm').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.target); try { await api('/api/collections',{method:'POST',body:JSON.stringify(Object.fromEntries(form))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم حفظ التحصيل بنجاح'); } catch(error){toast(error.message)} };
+};
+
+window.openExpense = (storeId = '') => {
+  const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
+  openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
+  $('#expenseForm').onsubmit = async (event) => { event.preventDefault(); try { await api('/api/expenses',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم تسجيل المصروف'); } catch(error){toast(error.message)} };
+};
+
+window.openTransfer = (storeId = '') => {
+  const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
+  openModal('ترحيل الكاش للصندوق', `<form id="transferForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">المبلغ بالكاش<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field full">ملاحظة<input name="note" placeholder="مثال: تسليم نهاية الدوام"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">ترحيل للصندوق</button></div></form>`);
+  $('#transferForm').onsubmit = async (event) => { event.preventDefault(); const form=Object.fromEntries(new FormData(event.target));form.type='transfer'; try { await api('/api/safe/transaction',{method:'POST',body:JSON.stringify(form)}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم ترحيل الكاش للصندوق'); } catch(error){toast(error.message)} };
+};
+
+window.closeModal = () => $('#modal').classList.add('hidden');
+
+window.editStore = async (id) => {
+  try {
+    const store = await api(`/api/stores/${id}`);
+    openModal('تعديل المحل', `<form id="editStoreForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" value="${escapeHtml(store.name)}" required></label><label class="field">رمز المحل<input name="code" value="${escapeHtml(store.code)}" required></label><label class="field full">نوع العمل<select name="shiftType"><option ${store.shiftType !== 'شفتين' ? 'selected' : ''}>شفت واحد</option><option ${store.shiftType === 'شفتين' ? 'selected' : ''}>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editStoreForm').onsubmit = async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.active = true; body.collectors = store.collectors || []; try { await api(`/api/stores/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadDashboard(); await loadStores(); toast('تم تعديل المحل'); } catch(error){toast(error.message)} };
+  } catch(error){toast(error.message)}
+};
+window.deleteStore = async (id, name) => {
+  if (!confirm(`حذف المحل${name ? ` ${name}` : ''}؟`)) return;
+  try { await api(`/api/stores/${id}`, { method:'DELETE' }); await loadDashboard(); await loadStores(); toast('تم حذف المحل'); } catch(error){toast(error.message)}
+};
+
+window.editWithdrawal = async (id) => {
+  try {
+    const transaction = await api(`/api/safe/transactions/${id}`);
+    const destinations = ['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'];
+    const destinationOptions = destinations.map(item => `<option ${transaction.destination === item ? 'selected' : ''}>${item}</option>`).join('');
+    openModal('تعديل السحب', `<form id="editWithdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${transaction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${transaction.date}" required></label><label class="field">جهة السحب<select name="destination" required>${destinationOptions}</select></label><label class="field">المستلم<input name="recipient" value="${escapeHtml(transaction.recipient || '')}" required></label><label class="field full">البيان<input name="note" value="${escapeHtml(transaction.note || '')}" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editWithdrawalForm').onsubmit = async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal'; try { await api(`/api/safe/transactions/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadSafe(); toast('تم تعديل السحب'); } catch(error){toast(error.message)} };
+  } catch(error){toast(error.message)}
+};
+window.deleteWithdrawal = async (id) => {
+  if (!confirm('حذف هذا السحب؟')) return;
+  try { await api(`/api/safe/transactions/${id}`, { method:'DELETE' }); await loadSafe(); toast('تم حذف السحب'); } catch(error){toast(error.message)}
+};
+
+window.editCollection = async (id) => {
+  try {
+    const collection = await api(`/api/collections/${id}`);
+    const options = (dashboardData?.stores || []).map(store => `<option value="${store.id}" ${store.id === collection.storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
+    const shifts = ['الشفت الأول','الشفت الثاني','مفتوح'];
+    const shiftOptions = shifts.map(shift => `<option ${collection.shift === shift ? 'selected' : ''}>${shift}</option>`).join('');
+    openModal('تعديل التحصيل', `<form id="editCollectionForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${collection.date}" required></label><label class="field">الشفت<select name="shift" required>${shiftOptions}</select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" value="${collection.cash}" required></label><label class="field">الشبكة<input name="network" type="number" min="0" step="0.01" value="${collection.network}" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" value="${collection.expense || 0}" required></label><label class="field">وصف الخرج<input name="expenseDescription" value="${escapeHtml(collection.expenseDescription || '')}"></label><label class="field full">ملاحظة<input name="note" value="${escapeHtml(collection.note || '')}"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editCollectionForm').onsubmit = async (event) => { event.preventDefault(); try { await api(`/api/collections/${id}`, { method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(event.target))) }); closeModal(); await loadDashboard(); await loadReport(); toast('تم تعديل التحصيل'); } catch(error){toast(error.message)} };
+  } catch(error){toast(error.message)}
+};
+window.deleteCollection = async (id) => {
+  if (!confirm('حذف سجل التحصيل؟ سيتم تعديل رصيد الصندوق تلقائيًا.')) return;
+  try { await api(`/api/collections/${id}`, { method:'DELETE' }); await loadDashboard(); await loadReport(); toast('تم حذف التحصيل'); } catch(error){toast(error.message)}
+};
+
+window.editUser = async (id) => {
+  try {
+    const user = await api(`/api/users/${id}`);
+    const stores = await api('/api/stores');
+    const options = stores.map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}" ${(user.storeIds || []).includes(store.id) ? 'checked' : ''}> ${escapeHtml(store.name)}</label>`).join('');
+    openModal('تعديل المستخدم', `<form id="editUserForm"><div class="form-grid"><label class="field">الاسم<input name="name" value="${escapeHtml(user.name)}" required></label><label class="field">اسم المستخدم<input name="username" value="${escapeHtml(user.username)}" required></label><label class="field">كلمة مرور جديدة<input name="password" type="password" minlength="8" placeholder="اتركها فارغة للإبقاء"></label><label class="field">الدور<select name="role"><option value="collector" ${user.role !== 'admin' ? 'selected' : ''}>عامل تحصيل</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>مدير</option></select></label><label class="field full">الحالة<select name="active"><option value="true" ${user.active ? 'selected' : ''}>نشط</option><option value="false" ${!user.active ? 'selected' : ''}>متوقف</option></select></label><label class="field full">المحلات المصرح بها<div style="display:grid;gap:8px;margin-top:8px">${options}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editUserForm').onsubmit = async (event) => { event.preventDefault(); const fields = new FormData(event.target); const body = { name:fields.get('name'), username:fields.get('username'), password:fields.get('password'), role:fields.get('role'), active:fields.get('active') === 'true', storeIds:fields.getAll('storeIds') }; try { await api(`/api/users/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadUsers(); toast('تم تعديل المستخدم'); } catch(error){toast(error.message)} };
+  } catch(error){toast(error.message)}
+};
+window.deleteUser = async (id, name) => {
+  if (!confirm(`حذف المستخدم ${name || ''}؟`)) return;
+  try { await api(`/api/users/${id}`, { method:'DELETE' }); await loadUsers(); toast('تم حذف المستخدم'); } catch(error){toast(error.message)}
+};
+$('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
+
+$('#openWithdrawal').onclick = () => openModal('سحب من الصندوق', `<form id="withdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">جهة السحب<select name="destination" required><option value="">اختر جهة السحب</option><option>مندوب</option><option>رواتب العمال</option><option>سحب شخصي</option><option>صرف منزلي</option></select></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">البيان<input name="note" placeholder="اكتب سبب الصرف بالتفصيل" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسجيل السحب</button></div></form>`);
+
+$('#employeesMonth').onchange = loadEmployees;
+$('#openEmployee').onclick = () => {
+  const storeOptions = (dashboardData?.stores || []).map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
+  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/*" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
+  $('#employeePhotoFile').onchange = event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      event.target.value = '';
+      toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => { $('#employeePhotoPreview').innerHTML = `<img src="${reader.result}" alt="معاينة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; };
+    reader.readAsDataURL(file);
+  };
+};
+
+window.openDeduction = async (employeeId) => {
+  openModal('إضافة خصم على العامل', `<form id="deductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="deductionPhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ص</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">سبب الخصم<input name="description" required></label><label class="field full">صورة الخصم<input id="deductionPhotoFile" name="photoFile" type="file" accept="image/*" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ الخصم</button></div></form>`);
+  $('#deductionPhotoFile').onchange = event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
+    const reader = new FileReader();
+    reader.onload = () => { $('#deductionPhotoPreview').innerHTML = `<img src="${reader.result}" alt="معاينة الخصم" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; };
+    reader.readAsDataURL(file);
+  };
+  $('#deductionForm').onsubmit = async event => { event.preventDefault(); const fields = new FormData(event.target); const photoFile = fields.get('photoFile'); if (!photoFile || !photoFile.size) { toast('صورة الخصم مطلوبة'); return; } const photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); }); const body = { amount: fields.get('amount'), date: fields.get('date'), description: fields.get('description'), month: $('#employeesMonth').value || today.slice(0,7), photo }; try { await api(`/api/employees/${employeeId}/deductions`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تسجيل الخصم'); } catch(error){toast(error.message)} };
+};
+
+window.editEmployee = async (employeeId) => {
+  try {
+    const month = $('#employeesMonth').value || today.slice(0,7);
+    const employee = await api(`/api/employees?month=${encodeURIComponent(month)}`).then(items => items.find(item => item.id === employeeId));
+    const stores = await api('/api/stores');
+    const storeOptions = stores.map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}" ${(employee.storeIds || []).includes(store.id) ? 'checked' : ''}> ${escapeHtml(store.name)}</label>`).join('');
+    const zoom = Number(employee.photoZoom || 1);
+    openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7"><img id="editEmployeePhotoImg" src="${employee.photo || ''}" alt="صورة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover;transform:scale(${zoom})"></div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/*"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    const form = $('#editEmployeeForm');
+    const zoomInput = form.elements.photoZoom;
+    zoomInput.oninput = () => { $('#editEmployeePhotoImg').style.transform = `scale(${zoomInput.value})`; };
+    $('#editEmployeePhotoFile').onchange = event => {
+      const file = event.target.files[0]; if (!file) return;
+      if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
+      const reader = new FileReader(); reader.onload = () => { $('#editEmployeePhotoImg').src = reader.result; $('#editEmployeePhotoImg').style.transform = `scale(${zoomInput.value})`; }; reader.readAsDataURL(file);
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const fields = new FormData(form); let photo = employee.photo || '';
+      const photoFile = fields.get('photoFile');
+      if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); });
+      const body = { name: fields.get('name'), salary: fields.get('salary'), storeIds: fields.getAll('storeIds'), photo, photoZoom: fields.get('photoZoom') };
+      try { await api(`/api/employees/${employeeId}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadEmployees(); toast('تم تعديل العامل وصورته'); } catch(error){toast(error.message)}
+    };
+  } catch(error){toast(error.message)}
+};
+
+window.editDeduction = async (deductionId) => {
+  try {
+    const deduction = await api(`/api/employee-deductions/${deductionId}`);
+    openModal('تعديل الخصم', `<form id="editDeductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editDeductionPhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${deduction.photo ? `<img id="editDeductionPhotoImg" src="${deduction.photo}" alt="صورة الخصم" style="width:72px;height:72px;object-fit:cover">` : '<div class="avatar" style="width:72px;height:72px">ص</div>'}</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${deduction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${deduction.date}" required></label><label class="field full">سبب الخصم<input name="description" value="${escapeHtml(deduction.description)}" required></label><label class="field full">تغيير صورة الخصم<input id="editDeductionPhotoFile" name="photoFile" type="file" accept="image/*"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editDeductionPhotoFile').onchange = event => {
+      const file = event.target.files[0]; if (!file) return;
+      if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
+      const reader = new FileReader(); reader.onload = () => { $('#editDeductionPhotoPreview').innerHTML = `<img src="${reader.result}" alt="صورة الخصم الجديدة" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; }; reader.readAsDataURL(file);
+    };
+    $('#editDeductionForm').onsubmit = async event => {
+      event.preventDefault(); const fields = new FormData(event.target); let photo = deduction.photo || '';
+      const photoFile = fields.get('photoFile'); if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); });
+      const body = { amount:fields.get('amount'), date:fields.get('date'), description:fields.get('description'), photo }; try { await api(`/api/employee-deductions/${deductionId}`, {method:'PUT', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تعديل الخصم وصورته'); } catch(error){toast(error.message)}
+    };
+  } catch(error){toast(error.message)}
+};
+
+window.openPayrollDelivery = async (employeeId) => {
+  const month = $('#employeesMonth').value || today.slice(0,7);
+  const details = await api(`/api/employees/${employeeId}/details?month=${encodeURIComponent(month)}`);
+  openModal('تسليم راتب', `<form id="payrollDeliveryForm"><div class="form-grid"><label class="field">المتبقي من الراتب<input value="${details.remaining}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.remaining}" step="0.01" required></label><label class="field full">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
+  $('#payrollDeliveryForm').onsubmit = async event => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.month = month; try { await api(`/api/employees/${employeeId}/payroll-deliveries`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); await loadDashboard(); toast('تم تسليم الراتب'); } catch(error){toast(error.message)} };
+};
+
+window.deleteDeduction = async id => { if (!confirm('حذف هذا الخصم؟')) return; try { await api(`/api/employee-deductions/${id}`, {method:'DELETE'}); await loadEmployees(); toast('تم حذف الخصم'); } catch(error){toast(error.message)} };
+window.deletePayrollDelivery = async id => { if (!confirm('حذف تسليم الراتب؟ سيتم إرجاع المبلغ للصندوق.')) return; try { await api(`/api/payroll-deliveries/${id}`, {method:'DELETE'}); await loadEmployees(); await loadDashboard(); toast('تم حذف التسليم وإرجاع المبلغ للصندوق'); } catch(error){toast(error.message)} };
+
+$('#openUser').onclick = () => {
+  const options = (dashboardData?.stores || []).map((store) => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
+  openModal('مستخدم جديد', `<form id="userForm"><div class="form-grid"><label class="field">الاسم الكامل<input name="name" required></label><label class="field">اسم المستخدم<input name="username" required></label><label class="field">كلمة المرور<input name="password" type="password" minlength="8" required></label><label class="field">الدور<select name="role"><option value="collector">عامل تحصيل</option><option value="admin">مدير</option></select></label><label class="field full">المحلات المصرح بها<div style="display:grid;gap:8px;margin-top:8px">${options}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">إنشاء المستخدم</button></div></form>`);
+};
+
+$('#logoutBtn').onclick = async () => { try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
+
+(async () => {
+  try { await api('/api/me'); me = await api('/api/me'); $('#loginScreen').classList.add('hidden'); $('#app').classList.remove('hidden'); initApp(); }
+  catch { $('#loginScreen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
+})();
+
+document.addEventListener('submit', async (event) => {
+  if (event.target.id === 'employeeForm') {
+    event.preventDefault();
+    const fields = new FormData(event.target);
+    let photo = '';
+    const photoFile = fields.get('photoFile');
+    if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) {
+      if (photoFile.size > 8 * 1024 * 1024) {
+        toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت');
+        return;
+      }
+      photo = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(photoFile);
+      });
+    }
+    const body = { name: fields.get('name'), salary: fields.get('salary'), storeIds: fields.getAll('storeIds'), photo };
+    try {
+      await api('/api/employees', { method: 'POST', body: JSON.stringify(body) });
+      closeModal(); await loadEmployees(); toast('تم إضافة العامل');
+    } catch (error) { toast(error.message); }
+  }
+  if (event.target.id === 'storeForm') {
+    event.preventDefault();
+    try {
+      await api('/api/stores', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
+      closeModal(); await loadDashboard(); await loadStores(); toast('تم إضافة المحل بنجاح');
+    } catch (error) { toast(error.message); }
+  }
+  if (event.target.id === 'withdrawalForm') {
+    event.preventDefault();
+    const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal';
+    try {
+      await api('/api/safe/transaction', { method: 'POST', body: JSON.stringify(body) });
+      closeModal(); await loadSafe(); toast('تم تسجيل السحب');
+    } catch (error) { toast(error.message); }
+  }
+  if (event.target.id === 'userForm') {
+    event.preventDefault();
+    const fields = new FormData(event.target);
+    const body = { name: fields.get('name'), username: fields.get('username'), password: fields.get('password'), role: fields.get('role'), storeIds: fields.getAll('storeIds') };
+    try {
+      await api('/api/users', { method: 'POST', body: JSON.stringify(body) });
+      closeModal(); await loadUsers(); toast('تم إنشاء المستخدم');
+    } catch (error) { toast(error.message); }
+  }
+});
