@@ -9,6 +9,7 @@ import path from 'node:path';
 import pg from 'pg';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'change-this-in-production-secret-key-2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET مطلوب في بيئة الإنتاج');
@@ -19,7 +20,13 @@ app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser());
 app.use(express.static(path.join(process.cwd(), 'public')));
 
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: 'draft-8', legacyHeaders: false });
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'محاولات تسجيل دخول كثيرة. انتظر قليلاً ثم حاول مرة أخرى.' }
+});
 
 function ensureData() {
   if (!fs.existsSync(DATA_FILE)) {
