@@ -5,7 +5,7 @@ let dashboardData = null;
 let privacyMode = false;
 
 function applyPrivacy() {
-  const elements = [$('#safeCash'), $('#networkTotal')];
+  const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal')];
   elements.forEach((element) => {
     if (!element) return;
     if (privacyMode) {
@@ -79,6 +79,7 @@ async function initApp() {
 async function loadDashboard(date = today) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
   $('#safeCash').textContent = money(dashboardData.safeCash);
+  $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
   $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
   $('#activeStores').textContent = dashboardData.stores.length;
   const cards = dashboardData.stores.map((store) => `

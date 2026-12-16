@@ -180,8 +180,9 @@ app.get('/api/dashboard', auth, (req, res) => {
   const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((s, t) => s + Number(t.amount), 0)
     - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount), 0);
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
+  const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
-  res.json({ date, stores: storeData, safeCash, networkTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+  res.json({ date, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
 app.post('/api/stores', auth, admin, (req, res) => {
