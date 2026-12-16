@@ -18,6 +18,10 @@ function applyPrivacy() {
   });
 }
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-');
+const businessDate = (() => {
+  const [year, month, day] = today.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+})();
 const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 async function api(url, options = {}) {
@@ -71,12 +75,12 @@ async function initApp() {
   $('#userName').textContent = me.name;
   $('#userRole').textContent = me.role === 'admin' ? 'مدير النظام' : 'عامل تحصيل';
   $('#avatar').textContent = me.name.slice(0, 1);
-  $('#todayLabel').textContent = new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
+  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
   $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
   await loadDashboard();
 }
 
-async function loadDashboard(date = today) {
+async function loadDashboard(date = businessDate) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
   $('#safeCash').textContent = money(dashboardData.safeCash);
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
@@ -88,8 +92,8 @@ async function loadDashboard(date = today) {
         <div class="store-name"><div class="store-logo">${escapeHtml(store.name.slice(0, 1))}</div><div><strong>${escapeHtml(store.name)}</strong><p>${escapeHtml(store.code)}</p></div></div>
       </div>
       <div class="store-values">
-        <div><span>الكاش اليوم</span><strong>${money(store.cash)}</strong></div>
-        <div><span>الشبكة اليوم</span><strong>${money(store.network)}</strong></div>
+        <div><span>كاش يوم العمل</span><strong>${money(store.cash)}</strong></div>
+        <div><span>شبكة يوم العمل</span><strong>${money(store.network)}</strong></div>
         <div><span>المصروفات</span><strong>${money(store.expense)}</strong></div>
       </div>
       <div class="store-actions" style="margin-top:14px">
@@ -119,7 +123,7 @@ async function loadStores() {
 }
 
 async function loadSafe() {
-  const data = await api(`/api/dashboard?date=${today}`);
+  const data = await api(`/api/dashboard?date=${businessDate}`);
   const transactions = await api('/api/safe/transactions');
   const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const destinations = ['مندوب', 'رواتب العمال', 'سحب شخصي', 'صرف منزلي'];
@@ -143,7 +147,7 @@ async function loadSafe() {
 async function populateReportFilters() {
   const stores = dashboardData?.stores || await api('/api/stores');
   $('#reportStore').innerHTML = '<option value="">كل المحلات</option>' + stores.map(store => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
-  $('#reportDate').value = today;
+  $('#reportDate').value = businessDate;
   $('#reportMonth').value = today.slice(0, 7);
   $('#reportStore').onchange = loadReport;
   $('#reportDate').onchange = loadReport;
@@ -153,7 +157,7 @@ async function populateReportFilters() {
 async function loadReport() {
   if (!$('#reportMonth').value) await populateReportFilters();
   const month = $('#reportMonth').value || today.slice(0, 7);
-  const date = $('#reportDate').value || today;
+  const date = $('#reportDate').value || businessDate;
   const storeId = $('#reportStore').value || '';
   const daily = await api(`/api/reports/daily?date=${encodeURIComponent(date)}`);
   const filteredDaily = daily.report.filter(row => !storeId || row.store.id === storeId);
@@ -238,7 +242,7 @@ $('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal')
 
 window.openCollection = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
-  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
+  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
   const updateCollectionShifts = () => {
     const store = (dashboardData?.stores || []).find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
@@ -252,7 +256,7 @@ window.openCollection = (storeId = '') => {
 
 window.openExpense = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
-  openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
+  openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
   $('#expenseForm').onsubmit = async (event) => { event.preventDefault(); try { await api('/api/expenses',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم تسجيل المصروف'); } catch(error){toast(error.message)} };
 };
 
