@@ -169,7 +169,7 @@ async function loadReport() {
   const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
-    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div>`;
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table><div style="display:flex;justify-content:flex-start;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button></div></div>`;
   }).join('');
   const collections = await api('/api/collections');
   const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
@@ -267,12 +267,12 @@ window.deleteWithdrawal = async (id) => {
   try { await api(`/api/safe/transactions/${id}`, { method:'DELETE' }); await loadSafe(); toast('تم حذف السحب'); } catch(error){toast(error.message)}
 };
 
-window.chooseCollectionToEdit = async (storeId) => {
+window.chooseCollectionToEdit = async (storeId, month = '') => {
   try {
     const collections = (await api('/api/collections'))
-      .filter(collection => collection.storeId === storeId)
+      .filter(collection => collection.storeId === storeId && (!month || collection.date.startsWith(month)))
       .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-    if (!collections.length) { toast('لا توجد تحصيلات لهذا المحل'); return; }
+    if (!collections.length) { toast(month ? 'لا توجد تحصيلات لهذا المحل في الشهر المحدد' : 'لا توجد تحصيلات لهذا المحل'); return; }
 
     const dates = [...new Set(collections.map(collection => collection.date))].sort((a, b) => b.localeCompare(a));
     const shiftOptionsForDate = date => {
