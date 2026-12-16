@@ -178,7 +178,7 @@ app.get('/api/dashboard', auth, (req, res) => {
   });
   const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((s, t) => s + Number(t.amount), 0)
     - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount), 0);
-  const networkTotal = data.collections.filter(c => c.date === date).reduce((sum, c) => sum + Number(c.network), 0);
+  const networkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
   res.json({ date, stores: storeData, safeCash, networkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
