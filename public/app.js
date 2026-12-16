@@ -86,6 +86,11 @@ async function loadDashboard(date = today) {
       <div class="store-head">
         <div class="store-name"><div class="store-logo">${escapeHtml(store.name.slice(0, 1))}</div><div><strong>${escapeHtml(store.name)}</strong><p>${escapeHtml(store.code)}</p></div></div>
       </div>
+      <div class="store-values">
+        <div><span>الكاش اليوم</span><strong>${money(store.cash)}</strong></div>
+        <div><span>الشبكة اليوم</span><strong>${money(store.network)}</strong></div>
+        <div><span>المصروفات</span><strong>${money(store.expense)}</strong></div>
+      </div>
       <div class="store-actions" style="margin-top:14px">
         <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
       </div>
@@ -154,8 +159,11 @@ async function loadReport() {
   const dailySections = filteredDaily.map(row => {
     const firstShift = row.collections.find(collection => collection.shift === 'الشفت الأول' || collection.shift === 'مفتوح') || {};
     const secondShift = row.collections.find(collection => collection.shift === 'الشفت الثاني') || {};
-    const expense = row.collections.reduce((sum, collection) => sum + Number(collection.expense || 0), 0);
-    const expenseDescription = row.collections.map(collection => collection.expenseDescription).filter(Boolean).join('، ') || '—';
+    const expense = row.expense;
+    const expenseDescription = [
+      ...row.collections.map(collection => collection.expenseDescription),
+      ...row.expenses.map(item => item.note || item.category)
+    ].filter(Boolean).join('، ') || '—';
     return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>`;
   }).join('');
   const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
@@ -288,6 +296,7 @@ window.deleteUser = async (id, name) => {
   try { await api(`/api/users/${id}`, { method:'DELETE' }); await loadUsers(); toast('تم حذف المستخدم'); } catch(error){toast(error.message)}
 };
 $('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
+$('#openStoreQuick').onclick = () => $('#openStore').click();
 
 $('#openWithdrawal').onclick = () => openModal('سحب من الصندوق', `<form id="withdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">جهة السحب<select name="destination" required><option value="">اختر جهة السحب</option><option>مندوب</option><option>رواتب العمال</option><option>سحب شخصي</option><option>صرف منزلي</option></select></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">البيان<input name="note" placeholder="اكتب سبب الصرف بالتفصيل" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسجيل السحب</button></div></form>`);
 
@@ -382,6 +391,8 @@ $('#openUser').onclick = () => {
 };
 
 $('#logoutBtn').onclick = async () => { try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
+const logoutBtnMobile = $('#logoutBtnMobile');
+if (logoutBtnMobile) logoutBtnMobile.onclick = $('#logoutBtn').onclick;
 
 (async () => {
   try { await api('/api/me'); me = await api('/api/me'); $('#loginScreen').classList.add('hidden'); $('#app').classList.remove('hidden'); initApp(); }

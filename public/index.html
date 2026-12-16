@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20261216-mobile3">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -39,7 +39,7 @@
           <article class="stat-card"><span class="icon amber">⌂</span><div><p>محلات نشطة</p><strong id="activeStores">0</strong></div></article>
         </div>
         <div class="privacy-row"><button id="privacyToggle" class="privacy-toggle" type="button" title="إخفاء الأرقام" aria-label="إخفاء الأرقام"><span class="eye-icon" aria-hidden="true">◉</span></button></div>
-        <div class="toolbar"><div><h3>حصيلة المحلات</h3><p class="muted">تحصيلات اليوم ولكل محل</p></div></div>
+        <div class="toolbar"><div><h3>حصيلة المحلات</h3><p class="muted">تحصيلات اليوم ولكل محل</p></div><button id="openStoreQuick" class="primary admin-only mobile-only" type="button">＋ محل جديد</button></div>
         <div id="storeCards" class="store-grid"></div>
       </section>
 
@@ -53,6 +53,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261216-mobile3"></script>
 </body>
 </html>

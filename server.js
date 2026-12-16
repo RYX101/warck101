@@ -30,10 +30,10 @@ const loginLimiter = rateLimit({
 
 function ensureData() {
   if (!fs.existsSync(DATA_FILE)) {
-    const password = bcrypt.hashSync('Admin123!', 12);
+    const password = bcrypt.hashSync('1234', 12);
     const initial = {
       users: [
-        { id: 'u1', name: 'مدير النظام', username: 'admin', passwordHash: password, role: 'admin', active: true, storeIds: [] }
+        { id: 'u1', name: 'مدير النظام', username: 'ff', passwordHash: password, role: 'admin', active: true, storeIds: [] }
       ],
       stores: [
         { id: 's1', name: 'محل النخيل', code: 'S-001', active: true, collectors: ['u1'] },
@@ -53,7 +53,7 @@ function ensureData() {
     const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
     let changed = false;
     if (!Array.isArray(data.users) || data.users.length === 0) {
-      data.users = [{ id: 'u1', name: 'مدير النظام', username: 'admin', passwordHash: bcrypt.hashSync('Admin123!', 12), role: 'admin', active: true, storeIds: [] }];
+      data.users = [{ id: 'u1', name: 'مدير النظام', username: 'ff', passwordHash: bcrypt.hashSync('1234', 12), role: 'admin', active: true, storeIds: [] }];
       changed = true;
     }
     const employeesMissing = !Array.isArray(data.employees);
@@ -99,8 +99,19 @@ async function initDatabaseStorage() {
   )`);
   const result = await pgPool.query('SELECT data FROM app_state WHERE id = $1', ['main']);
   if (result.rows.length) {
+    const data = result.rows[0].data;
+    const adminUser = Array.isArray(data.users) ? data.users.find(user => user.role === 'admin') : null;
+    if (adminUser && !data.adminCredentialsMigrationV1) {
+      const usernameTaken = data.users.some(user => user.id !== adminUser.id && user.username.toLowerCase() === 'ff');
+      if (!usernameTaken) {
+        adminUser.username = 'ff';
+        adminUser.passwordHash = bcrypt.hashSync('1234', 12);
+        data.adminCredentialsMigrationV1 = true;
+        await pgPool.query('UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', ['main', JSON.stringify(data)]);
+      }
+    }
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-    fs.writeFileSync(DATA_FILE, JSON.stringify(result.rows[0].data, null, 2));
+    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
   } else {
     ensureData();
     const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
