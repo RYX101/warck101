@@ -174,11 +174,7 @@ async function loadReport() {
   const collections = await api('/api/collections');
   const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
   window.monthlyPdfData = { month, report: data.report, collections: collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)) };
-  const detailRows = collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)).map(collection => {
-    const store = (dashboardData?.stores || []).find(item => item.id === collection.storeId);
-    return `<tr><td>${escapeHtml(store?.name || '—')}</td><td>${escapeHtml(collection.date)}</td><td><strong>${escapeHtml(collection.shift || 'مفتوح')}</strong></td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td><td><button class="secondary" onclick="editCollection('${collection.id}')">تعديل</button> <button class="secondary" onclick="deleteCollection('${collection.id}')">حذف</button></td></tr>`;
-  }).join('');
-  $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3><p class="muted">كل شفت في صف مستقل</p></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}<div class="panel table-wrap"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>سجلات التحصيل القابلة للتعديل والحذف</strong></div><table class="table"><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th><th>الإجراءات</th></tr></thead><tbody>${detailRows || '<tr><td colspan="8" class="empty">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></div>`;
+  $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3><p class="muted">كل شفت في صف مستقل</p></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}`;
 }
 
 window.downloadMonthlyPdf = (storeId = '') => {
