@@ -125,24 +125,30 @@ async function loadStores() {
 
 async function loadSafe() {
   const data = await api(`/api/dashboard?date=${businessDate}`);
-  const transactions = await api('/api/safe/transactions');
+  const [transactions, destinations] = await Promise.all([
+    api('/api/safe/transactions'),
+    me?.role === 'admin' ? api('/api/safe/destinations') : Promise.resolve([])
+  ]);
   const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  const destinations = ['مندوب', 'رواتب العمال', 'سحب شخصي', 'صرف منزلي'];
   const tables = destinations.map(destination => {
-    const rows = withdrawals.filter(transaction => (transaction.destination || 'غير محدد') === destination);
-    if (!rows.length) return '';
+    const rows = withdrawals.filter(transaction => transaction.destination === destination);
     const total = rows.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
     const body = rows.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
-    return `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(destination)}</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>البيان</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody><tfoot><tr><th colspan="1">الإجمالي</th><th>${money(total)}</th><th colspan="3"></th></tr></tfoot></table></div>`;
+    const emptyRow = '<tr><td colspan="5" class="empty">لا توجد سحبيات مسجلة لهذه الجهة</td></tr>';
+    return `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px"><strong>${escapeHtml(destination)}</strong><div style="display:flex;align-items:center;gap:12px"><strong>${money(total)}</strong>${me?.role === 'admin' ? `<button class="primary" type="button" data-withdrawal-destination="${escapeHtml(destination)}">سحبية</button>` : ''}</div></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>الملاحظات</th><th>الإجراءات</th></tr></thead><tbody>${body || emptyRow}</tbody><tfoot><tr><th>الإجمالي</th><th>${money(total)}</th><th colspan="3"></th></tr></tfoot></table></div>`;
   }).join('');
-  const unspecified = withdrawals.filter(transaction => !destinations.includes(transaction.destination));
+  const unspecified = withdrawals.filter(transaction => !transaction.destination);
   let unspecifiedTable = '';
   if (unspecified.length) {
     const total = unspecified.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
     const body = unspecified.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
-    unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>البيان</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>الملاحظات</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
-  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المحصلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || '<div class="panel empty" style="margin-top:16px">لا توجد سحوبات مسجلة</div>'}${tables ? unspecifiedTable : ''}`;
+  const emptyContent = me?.role === 'admin' ? 'اضغط «سحب من الصندوق» لإنشاء جهة سحب جديدة.' : 'لا توجد سحوبات مسجلة';
+  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المحصلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || `<div class="panel empty" style="margin-top:16px">${emptyContent}</div>`}${tables ? unspecifiedTable : ''}`;
+  $$('#safeContent [data-withdrawal-destination]').forEach(button => {
+    button.onclick = () => window.openWithdrawal(button.dataset.withdrawalDestination);
+  });
 }
 
 async function populateReportFilters() {
@@ -310,12 +316,58 @@ window.deleteStore = async (id, name) => {
 window.editWithdrawal = async (id) => {
   try {
     const transaction = await api(`/api/safe/transactions/${id}`);
-    const destinations = ['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'];
-    const destinationOptions = destinations.map(item => `<option ${transaction.destination === item ? 'selected' : ''}>${item}</option>`).join('');
-    openModal('تعديل السحب', `<form id="editWithdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${transaction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${transaction.date}" required></label><label class="field">جهة السحب<select name="destination" required>${destinationOptions}</select></label><label class="field">المستلم<input name="recipient" value="${escapeHtml(transaction.recipient || '')}" required></label><label class="field full">البيان<input name="note" value="${escapeHtml(transaction.note || '')}" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    const destinations = await api('/api/safe/destinations');
+    if (transaction.destination && !destinations.includes(transaction.destination)) destinations.push(transaction.destination);
+    const destinationOptions = destinations.map(item => `<option value="${escapeHtml(item)}" ${transaction.destination === item ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('');
+    openModal('تعديل السحب', `<form id="editWithdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${transaction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${transaction.date}" required></label><label class="field">جهة السحب<select name="destination" required>${destinationOptions}</select></label><label class="field">المستلم<input name="recipient" value="${escapeHtml(transaction.recipient || '')}" required></label><label class="field full">الملاحظات<input name="note" value="${escapeHtml(transaction.note || '')}" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     $('#editWithdrawalForm').onsubmit = async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal'; try { await api(`/api/safe/transactions/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadSafe(); toast('تم تعديل السحب'); } catch(error){toast(error.message)} };
   } catch(error){toast(error.message)}
 };
+
+window.createWithdrawalDestination = () => {
+  if (me?.role !== 'admin') return;
+  openModal('إضافة جهة سحب', `<form id="withdrawalDestinationForm"><label class="field">اسم الجهة<input name="name" maxlength="60" placeholder="مثال: مشتريات المستودع" required></label><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">إنشاء الجهة</button></div></form>`);
+  $('#withdrawalDestinationForm').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      const name = new FormData(form).get('name');
+      await api('/api/safe/destinations', { method:'POST', body:JSON.stringify({ name }) });
+      closeModal();
+      await loadSafe();
+      toast('تم إنشاء جهة السحب وجدولها');
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+  };
+};
+
+window.openWithdrawal = (destination) => {
+  if (me?.role !== 'admin') return;
+  openModal(`سحبية — ${destination}`, `<form id="withdrawalForm"><input type="hidden" name="destination" value="${escapeHtml(destination)}"><div class="form-grid"><label class="field">تاريخ السحبية<input name="date" type="date" value="${businessDate}" required></label><label class="field">مبلغ السحبية<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">الملاحظات<input name="note" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ السحبية</button></div></form>`);
+  $('#withdrawalForm').onsubmit = async event => {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    const body = Object.fromEntries(new FormData(form));
+    body.type = 'withdrawal';
+    try {
+      await api('/api/safe/transaction', { method:'POST', body:JSON.stringify(body) });
+      closeModal();
+      await loadDashboard();
+      await loadSafe();
+      toast('تم تسجيل السحبية');
+    } catch (error) {
+      toast(error.message);
+      button.disabled = false;
+    }
+  };
+};
+
 window.deleteWithdrawal = async (id) => {
   if (!confirm('حذف هذا السحب؟')) return;
   try { await api(`/api/safe/transactions/${id}`, { method:'DELETE' }); await loadSafe(); toast('تم حذف السحب'); } catch(error){toast(error.message)}
@@ -418,7 +470,7 @@ window.deleteUser = async (id, name) => {
 $('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
 $('#openStoreQuick').onclick = () => $('#openStore').click();
 
-$('#openWithdrawal').onclick = () => openModal('سحب من الصندوق', `<form id="withdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field">جهة السحب<select name="destination" required><option value="">اختر جهة السحب</option><option>مندوب</option><option>رواتب العمال</option><option>سحب شخصي</option><option>صرف منزلي</option></select></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">البيان<input name="note" placeholder="اكتب سبب الصرف بالتفصيل" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسجيل السحب</button></div></form>`);
+$('#openWithdrawal').onclick = window.createWithdrawalDestination;
 
 $('#employeesMonth').onchange = loadEmployees;
 $('#openEmployee').onclick = () => {
@@ -548,14 +600,6 @@ document.addEventListener('submit', async (event) => {
     try {
       await api('/api/stores', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
       closeModal(); await loadDashboard(); await loadStores(); toast('تم إضافة المحل بنجاح');
-    } catch (error) { toast(error.message); }
-  }
-  if (event.target.id === 'withdrawalForm') {
-    event.preventDefault();
-    const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal';
-    try {
-      await api('/api/safe/transaction', { method: 'POST', body: JSON.stringify(body) });
-      closeModal(); await loadSafe(); toast('تم تسجيل السحب');
     } catch (error) { toast(error.message); }
   }
   if (event.target.id === 'userForm') {

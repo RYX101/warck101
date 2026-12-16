@@ -130,6 +130,11 @@ function writeData(data) {
   }
 }
 function uid(prefix) { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+function getWithdrawalDestinations(data) {
+  const configured = Array.isArray(data.withdrawalDestinations) ? data.withdrawalDestinations : [];
+  const used = (data.safeTransactions || []).filter(transaction => transaction.type === 'withdrawal').map(transaction => transaction.destination);
+  return [...new Set([...configured, ...used].map(destination => String(destination || '').trim()).filter(Boolean))];
+}
 function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-'); }
 
 function auth(req, res, next) {
@@ -254,8 +259,8 @@ app.post('/api/safe/transaction', auth, (req, res) => {
   if (!Number.isFinite(amountNumber) || amountNumber <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
   const data = readData();
   if (type === 'withdrawal') {
-    if (!['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'].includes(destination)) return res.status(400).json({ error: 'اختر جهة السحب' });
-    if (!String(note).trim()) return res.status(400).json({ error: 'البيان مطلوب للسحب' });
+    if (!getWithdrawalDestinations(data).includes(String(destination || '').trim())) return res.status(400).json({ error: 'اختر جهة سحب مسجلة' });
+    if (!String(recipient || '').trim()) return res.status(400).json({ error: 'اسم المستلم مطلوب' });
     const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
       - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0);
     if (amountNumber > safeCash) return res.status(400).json({ error: `المبلغ أكبر من رصيد الصندوق (${safeCash} ر.س)` });
@@ -528,6 +533,25 @@ app.get('/api/safe/transactions/:id', auth, (req, res) => {
   res.json(transaction);
 });
 
+app.get('/api/safe/destinations', auth, (req, res) => {
+  res.json(getWithdrawalDestinations(readData()));
+});
+
+app.post('/api/safe/destinations', auth, admin, (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'اسم جهة السحب مطلوب' });
+  if (name.length > 60) return res.status(400).json({ error: 'اسم الجهة لا يتجاوز 60 حرفاً' });
+
+  const data = readData();
+  if (getWithdrawalDestinations(data).some(destination => destination.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    return res.status(400).json({ error: 'جهة السحب موجودة مسبقاً' });
+  }
+  if (!Array.isArray(data.withdrawalDestinations)) data.withdrawalDestinations = [];
+  data.withdrawalDestinations.push(name);
+  writeData(data);
+  res.status(201).json({ name });
+});
+
 app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
   const data = readData();
   const transaction = data.safeTransactions.find(t => t.id === req.params.id);
@@ -539,8 +563,8 @@ app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
   const nextAmount = Number(amount);
   if (!Number.isFinite(nextAmount) || nextAmount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون أكبر من صفر' });
   if (type === 'withdrawal') {
-    if (!['مندوب','رواتب العمال','سحب شخصي','صرف منزلي'].includes(destination)) return res.status(400).json({ error: 'اختر جهة السحب' });
-    if (!String(note).trim()) return res.status(400).json({ error: 'البيان مطلوب للسحب' });
+    if (!getWithdrawalDestinations(data).includes(String(destination || '').trim())) return res.status(400).json({ error: 'اختر جهة سحب مسجلة' });
+    if (!String(recipient || '').trim()) return res.status(400).json({ error: 'اسم المستلم مطلوب' });
     const dataAmount = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
       - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount) - (t.id === transaction.id ? Number(t.amount) : 0), 0);
     const available = dataAmount + Number(transaction.amount);
@@ -549,7 +573,7 @@ app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
   transaction.amount = nextAmount;
   transaction.storeId = storeId;
   transaction.date = date || transaction.date;
-  transaction.note = String(note).trim();
+  transaction.note = String(note || '').trim();
   transaction.recipient = String(recipient || '').trim();
   if (destination !== undefined) transaction.destination = String(destination).trim();
   transaction.updatedAt = new Date().toISOString();
