@@ -170,12 +170,14 @@ async function loadReport() {
       ...row.collections.map(collection => collection.expenseDescription),
       ...row.expenses.map(item => item.note || item.category)
     ].filter(Boolean).join('، ') || '—';
-    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table><div style="display:flex;justify-content:flex-start;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button></div></div>`;
+    const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="resetStoreDay('${row.store.id}', '${date}')">تصفير اليوم</button>` : '';
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table><div style="display:flex;justify-content:flex-start;gap:8px;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button>${resetButton}</div></div>`;
   }).join('');
   const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
-    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table><div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button><button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
+    const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="chooseStoreDayToReset('${section.store.id}', '${month}')">تصفير اليوم</button>` : '';
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table><div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
   const collections = await api('/api/collections');
   const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
@@ -351,6 +353,37 @@ window.chooseCollectionToEdit = async (storeId, month = '') => {
       closeModal();
       window.editCollection(collectionId);
     };
+  } catch (error) { toast(error.message); }
+};
+
+window.chooseStoreDayToReset = (storeId, month) => {
+  if (me?.role !== 'admin') return;
+  const section = window.monthlyPdfData?.report.find(item => item.store.id === storeId);
+  if (!section) { toast('حمّل التقرير الشهري أولاً'); return; }
+  const dates = section.rows.map(row => row.date).filter(date => date.startsWith(month)).sort((a, b) => b.localeCompare(a));
+  if (!dates.length) { toast('لا توجد أيام مسجلة لهذا المحل في الشهر المحدد'); return; }
+  const options = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');
+  openModal('اختر اليوم المراد تصفيره', `<form id="resetStoreDayForm"><label class="field">اليوم<select name="date" required>${options}</select></label><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">متابعة</button></div></form>`);
+  $('#resetStoreDayForm').onsubmit = async event => {
+    event.preventDefault();
+    const date = new FormData(event.target).get('date');
+    closeModal();
+    await window.resetStoreDay(storeId, date);
+  };
+};
+
+window.resetStoreDay = async (storeId, date) => {
+  if (me?.role !== 'admin') return;
+  const storeName = dashboardData?.stores.find(store => store.id === storeId)?.name
+    || window.monthlyPdfData?.report.find(section => section.store.id === storeId)?.store.name
+    || 'المحل المحدد';
+  if (!confirm(`سيتم تصفير ${storeName} بتاريخ ${date} وحذف تحصيلات ومصروفات هذا اليوم وإلغاء ترحيلات الكاش المرتبطة بها. هل تريد المتابعة؟`)) return;
+  try {
+    const result = await api(`/api/stores/${encodeURIComponent(storeId)}/day/${encodeURIComponent(date)}`, { method:'DELETE' });
+    await loadDashboard();
+    await loadReport();
+    if (!result.collections && !result.expenses) toast('هذا اليوم فارغ بالفعل');
+    else toast('تم تصفير اليوم وتحديث رصيد الصندوق');
   } catch (error) { toast(error.message); }
 };
 

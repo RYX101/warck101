@@ -370,6 +370,39 @@ app.delete('/api/stores/:id', auth, admin, (req, res) => {
   res.json({ ok: true });
 });
 
+app.delete('/api/stores/:id/day/:date', auth, admin, (req, res) => {
+  const { id: storeId, date } = req.params;
+  const parsedDate = new Date(`${date}T12:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    return res.status(400).json({ error: 'التاريخ غير صالح' });
+  }
+
+  const data = readData();
+  const store = data.stores.find(item => item.id === storeId);
+  if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+
+  const collectionIds = new Set(data.collections
+    .filter(collection => collection.storeId === storeId && collection.date === date)
+    .map(collection => collection.id));
+  const collectionsBefore = data.collections.length;
+  const expensesBefore = data.expenses.length;
+  const transactionsBefore = data.safeTransactions.length;
+
+  data.collections = data.collections.filter(collection => !collectionIds.has(collection.id));
+  data.expenses = data.expenses.filter(expense => expense.storeId !== storeId || expense.date !== date);
+  data.safeTransactions = data.safeTransactions.filter(transaction =>
+    !collectionIds.has(transaction.collectionId)
+      && !(transaction.automatic && transaction.type === 'transfer' && transaction.storeId === storeId && transaction.date === date));
+
+  const removed = {
+    collections: collectionsBefore - data.collections.length,
+    expenses: expensesBefore - data.expenses.length,
+    safeTransactions: transactionsBefore - data.safeTransactions.length
+  };
+  if (removed.collections || removed.expenses || removed.safeTransactions) writeData(data);
+  res.json({ ok: true, ...removed });
+});
+
 app.get('/api/collections', auth, (req, res) => {
   const data = readData();
   const collections = data.collections.filter(c => canUseStore(req, c.storeId));
