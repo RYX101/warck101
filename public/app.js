@@ -169,16 +169,42 @@ async function loadReport() {
   const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
-    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table><div style="display:flex;justify-content:flex-start;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button></div></div>`;
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>${escapeHtml(section.store.name)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table><div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button><button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
   const collections = await api('/api/collections');
   const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
+  window.monthlyPdfData = { month, report: data.report, collections: collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)) };
   const detailRows = collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)).map(collection => {
     const store = (dashboardData?.stores || []).find(item => item.id === collection.storeId);
     return `<tr><td>${escapeHtml(store?.name || '—')}</td><td>${escapeHtml(collection.date)}</td><td><strong>${escapeHtml(collection.shift || 'مفتوح')}</strong></td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td><td><button class="secondary" onclick="editCollection('${collection.id}')">تعديل</button> <button class="secondary" onclick="deleteCollection('${collection.id}')">حذف</button></td></tr>`;
   }).join('');
-  $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3><p class="muted">كل شفت في صف مستقل</p></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div></div>${sections}<div class="panel table-wrap"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>سجلات التحصيل القابلة للتعديل والحذف</strong></div><table class="table"><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th><th>الإجراءات</th></tr></thead><tbody>${detailRows || '<tr><td colspan="8" class="empty">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></div>`;
+  $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3><p class="muted">كل شفت في صف مستقل</p></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}<div class="panel table-wrap"><div style="padding:14px 16px;border-bottom:1px solid var(--line)"><strong>سجلات التحصيل القابلة للتعديل والحذف</strong></div><table class="table"><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th><th>الإجراءات</th></tr></thead><tbody>${detailRows || '<tr><td colspan="8" class="empty">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></div>`;
 }
+
+window.downloadMonthlyPdf = (storeId = '') => {
+  const reportData = window.monthlyPdfData;
+  if (!reportData) { toast('حمّل التقرير الشهري أولاً'); return; }
+  const sections = reportData.report.filter(section => !storeId || section.store.id === storeId);
+  if (!sections.length) { toast('لا توجد جداول للتنزيل'); return; }
+  const summaryTables = sections.map(section => {
+    const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
+    return `<section><h2>${escapeHtml(section.store.name)} — الملخص الشهري</h2><table><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows || '<tr><td colspan="8">لا توجد سجلات</td></tr>'}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></section>`;
+  }).join('');
+  const collectionRows = reportData.collections
+    .filter(collection => !storeId || collection.storeId === storeId)
+    .map(collection => {
+      const storeName = sections.find(section => section.store.id === collection.storeId)?.store.name || '—';
+      return `<tr><td>${escapeHtml(storeName)}</td><td>${escapeHtml(collection.date)}</td><td>${escapeHtml(collection.shift || 'مفتوح')}</td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td></tr>`;
+    }).join('');
+  const detailsTable = `<section><h2>${storeId ? 'سجلات التحصيل' : 'سجلات التحصيل لكل المحلات'}</h2><table><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th></tr></thead><tbody>${collectionRows || '<tr><td colspan="7">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></section>`;
+  const title = `التقرير الشهري ${reportData.month}${storeId ? ` - ${sections[0].store.name}` : ''}`;
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) { toast('اسمح بفتح النافذة لطباعة التقرير وحفظه PDF'); return; }
+  printWindow.document.open();
+  printWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;color:#172538;margin:24px;direction:rtl}h1{font-size:22px;margin-bottom:8px}h2{font-size:17px;margin:24px 0 10px}p{color:#667085;font-size:13px}table{width:100%;border-collapse:collapse;margin-bottom:20px;font-size:11px}th,td{border:1px solid #cbd5e1;padding:7px 6px;text-align:right}th{background:#edf2f7;font-weight:bold}tfoot th{background:#f7f9fb}thead{display:table-header-group}tr{break-inside:avoid}section{break-inside:avoid-page}@page{size:A4 landscape;margin:12mm}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(title)}</h1><p>تاريخ التقرير: ${escapeHtml(reportData.month)}</p>${summaryTables}${detailsTable}</body></html>`);
+  printWindow.document.close();
+  setTimeout(() => { printWindow.focus(); printWindow.print(); }, 300);
+};
 
 async function loadEmployees() {
   if (me.role !== 'admin') return;
