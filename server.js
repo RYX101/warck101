@@ -174,11 +174,12 @@ app.get('/api/dashboard', auth, (req, res) => {
     const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
-    return { ...store, cash, network, expense, cashTransferred, remainingCash: 0, collections: collections.length };
+    const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id).reduce((sum, c) => sum + Number(c.network), 0);
+    return { ...store, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
   const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((s, t) => s + Number(t.amount), 0)
     - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount), 0);
-  const networkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
+  const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   res.json({ date, stores: storeData, safeCash, networkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
