@@ -164,8 +164,7 @@ async function loadReport() {
       ...row.collections.map(collection => collection.expenseDescription),
       ...row.expenses.map(item => item.note || item.category)
     ].filter(Boolean).join('، ') || '—';
-    const editButtons = row.collections.map(collection => `<button class="secondary" onclick="editCollection('${collection.id}')" title="تعديل ${escapeHtml(collection.shift || 'مفتوح')}">تعديل ${escapeHtml(collection.shift || 'مفتوح')}</button>`).join(' ') || '—';
-    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table><div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px">${editButtons}</div></div>`;
+    return `<div class="panel table-wrap" style="margin-bottom:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table><div style="display:flex;justify-content:flex-start;padding:12px 14px"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button></div></div>`;
   }).join('');
   const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
   const sections = data.report.map(section => {
@@ -266,6 +265,41 @@ window.editWithdrawal = async (id) => {
 window.deleteWithdrawal = async (id) => {
   if (!confirm('حذف هذا السحب؟')) return;
   try { await api(`/api/safe/transactions/${id}`, { method:'DELETE' }); await loadSafe(); toast('تم حذف السحب'); } catch(error){toast(error.message)}
+};
+
+window.chooseCollectionToEdit = async (storeId) => {
+  try {
+    const collections = (await api('/api/collections'))
+      .filter(collection => collection.storeId === storeId)
+      .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    if (!collections.length) { toast('لا توجد تحصيلات لهذا المحل'); return; }
+
+    const dates = [...new Set(collections.map(collection => collection.date))].sort((a, b) => b.localeCompare(a));
+    const shiftOptionsForDate = date => {
+      const dayCollections = collections.filter(collection => collection.date === date);
+      const counts = dayCollections.reduce((result, collection) => {
+        const shift = collection.shift || 'مفتوح';
+        result[shift] = (result[shift] || 0) + 1;
+        return result;
+      }, {});
+      const indexes = {};
+      return dayCollections.map(collection => {
+        const shift = collection.shift || 'مفتوح';
+        indexes[shift] = (indexes[shift] || 0) + 1;
+        const duplicateLabel = counts[shift] > 1 ? ` (${indexes[shift]})` : '';
+        return `<option value="${collection.id}">${escapeHtml(shift + duplicateLabel)}</option>`;
+      }).join('');
+    };
+    const dateOptions = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');
+    openModal('اختر اليوم والشفت', `<form id="chooseCollectionForm"><div class="form-grid"><label class="field">اليوم<select id="collectionEditDate" name="date" required>${dateOptions}</select></label><label class="field">الشفت<select id="collectionEditId" name="collectionId" required>${shiftOptionsForDate(dates[0])}</select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">متابعة التعديل</button></div></form>`);
+    $('#collectionEditDate').onchange = event => { $('#collectionEditId').innerHTML = shiftOptionsForDate(event.target.value); };
+    $('#chooseCollectionForm').onsubmit = event => {
+      event.preventDefault();
+      const collectionId = new FormData(event.target).get('collectionId');
+      closeModal();
+      window.editCollection(collectionId);
+    };
+  } catch (error) { toast(error.message); }
 };
 
 window.editCollection = async (id) => {
