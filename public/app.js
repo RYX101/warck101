@@ -79,7 +79,7 @@ async function initApp() {
 async function loadDashboard(date = today) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
   $('#safeCash').textContent = money(dashboardData.safeCash);
-  $('#networkTotal').textContent = money(dashboardData.networkTotal);
+  $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
   $('#activeStores').textContent = dashboardData.stores.length;
   const cards = dashboardData.stores.map((store) => `
     <article class="store-card">
@@ -120,9 +120,6 @@ async function loadStores() {
 async function loadSafe() {
   const data = await api(`/api/dashboard?date=${today}`);
   const transactions = await api('/api/safe/transactions');
-  const networkStores = data.stores.filter(store => Number(store.networkCollectedTotal) > 0);
-  const networkRows = networkStores.map(store => `<tr><td>${escapeHtml(store.name)}</td><td><strong>${money(store.networkCollectedTotal)}</strong></td></tr>`).join('');
-  const networkTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>إجمالي الشبكة لكل محل</strong><strong>${money(data.networkTotal)}</strong></div><table class="table"><thead><tr><th>المحل</th><th>إجمالي الشبكة المحصلة</th></tr></thead><tbody>${networkRows || '<tr><td colspan="2" class="empty">لا توجد تحصيلات شبكة مسجلة</td></tr>'}</tbody><tfoot><tr><th>الإجمالي</th><th>${money(data.networkTotal)}</th></tr></tfoot></table></div>`;
   const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const destinations = ['مندوب', 'رواتب العمال', 'سحب شخصي', 'صرف منزلي'];
   const tables = destinations.map(destination => {
@@ -139,7 +136,7 @@ async function loadSafe() {
     const body = unspecified.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
     unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>البيان</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
-  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المحصلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${networkTable}${tables || unspecifiedTable || '<div class="panel empty" style="margin-top:16px">لا توجد سحوبات مسجلة</div>'}${tables ? unspecifiedTable : ''}`;
+  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المحصلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || '<div class="panel empty" style="margin-top:16px">لا توجد سحوبات مسجلة</div>'}${tables ? unspecifiedTable : ''}`;
 }
 
 async function populateReportFilters() {
