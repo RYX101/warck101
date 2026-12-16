@@ -45,7 +45,9 @@ function ensureData() {
       employeeDeductions: [],
       payrollDeliveries: [],
       safeTransactions: [],
-      networkTransfers: []
+      networkTransfers: [],
+      safeCashAdjustment: 0,
+      safeBalanceTarget1080V1: true
     };
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
@@ -100,6 +102,7 @@ async function initDatabaseStorage() {
   const result = await pgPool.query('SELECT data FROM app_state WHERE id = $1', ['main']);
   if (result.rows.length) {
     const data = result.rows[0].data;
+    let dataChanged = false;
     const adminUser = Array.isArray(data.users) ? data.users.find(user => user.role === 'admin') : null;
     if (adminUser && !data.adminCredentialsMigrationV1) {
       const usernameTaken = data.users.some(user => user.id !== adminUser.id && user.username.toLowerCase() === 'ff');
@@ -107,8 +110,19 @@ async function initDatabaseStorage() {
         adminUser.username = 'ff';
         adminUser.passwordHash = bcrypt.hashSync('1234', 12);
         data.adminCredentialsMigrationV1 = true;
-        await pgPool.query('UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', ['main', JSON.stringify(data)]);
+        dataChanged = true;
       }
+    }
+    if (!data.safeBalanceTarget1080V1) {
+      const difference = Math.round((1080 - getSafeCash(data)) * 100) / 100;
+      data.safeCashAdjustment = Math.round((Number(data.safeCashAdjustment || 0) + difference) * 100) / 100;
+      data.safeBalanceTarget1080V1 = true;
+      data.safeBalanceReconciledAt = new Date().toISOString();
+      data.safeBalanceReconciliationNote = 'تم ضبط رصيد الصندوق إلى ١٠٨٠ بطلب المستخدم';
+      dataChanged = true;
+    }
+    if (dataChanged) {
+      await pgPool.query('UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', ['main', JSON.stringify(data)]);
     }
     fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
     fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
@@ -130,6 +144,12 @@ function writeData(data) {
   }
 }
 function uid(prefix) { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+function getSafeCash(data) {
+  const transactions = Array.isArray(data.safeTransactions) ? data.safeTransactions : [];
+  const transfers = transactions.filter(transaction => transaction.type === 'transfer').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').reduce((sum, transaction) => sum + Number(transaction.amount), 0);
+  return Math.round((transfers - withdrawals + Number(data.safeCashAdjustment || 0)) * 100) / 100;
+}
 function getWithdrawalDestinations(data) {
   const configured = Array.isArray(data.withdrawalDestinations) ? data.withdrawalDestinations : [];
   const used = (data.safeTransactions || []).filter(transaction => transaction.type === 'withdrawal').map(transaction => transaction.destination);
@@ -182,8 +202,7 @@ app.get('/api/dashboard', auth, (req, res) => {
     const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id).reduce((sum, c) => sum + Number(c.network), 0);
     return { ...store, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
-  const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((s, t) => s + Number(t.amount), 0)
-    - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((s, t) => s + Number(t.amount), 0);
+  const safeCash = getSafeCash(data);
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
@@ -261,8 +280,7 @@ app.post('/api/safe/transaction', auth, (req, res) => {
   if (type === 'withdrawal') {
     if (!getWithdrawalDestinations(data).includes(String(destination || '').trim())) return res.status(400).json({ error: 'اختر جهة سحب مسجلة' });
     if (!String(recipient || '').trim()) return res.status(400).json({ error: 'اسم المستلم مطلوب' });
-    const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
-      - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0);
+    const safeCash = getSafeCash(data);
     if (amountNumber > safeCash) return res.status(400).json({ error: `المبلغ أكبر من رصيد الصندوق (${safeCash} ر.س)` });
   }
   const record = { id: uid('t'), type, amount: amountNumber, storeId, date: date || today(), destination: String(destination).trim(), note: String(note).trim(), recipient: String(recipient).trim(), userId: req.user.id, createdAt: new Date().toISOString() };
@@ -567,7 +585,7 @@ app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
     if (!String(recipient || '').trim()) return res.status(400).json({ error: 'اسم المستلم مطلوب' });
     const dataAmount = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0)
       - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount) - (t.id === transaction.id ? Number(t.amount) : 0), 0);
-    const available = dataAmount + Number(transaction.amount);
+    const available = dataAmount + Number(data.safeCashAdjustment || 0) + Number(transaction.amount);
     if (nextAmount > available) return res.status(400).json({ error: `المبلغ أكبر من رصيد الصندوق (${available} ر.س)` });
   }
   transaction.amount = nextAmount;
@@ -707,7 +725,7 @@ app.post('/api/employees/:id/payroll-deliveries', auth, admin, (req, res) => {
   const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
   const remaining = Number(employee.salary) - deductions - paid;
   if (amount > remaining) return res.status(400).json({ error: `المبلغ أكبر من الراتب المتبقي (${remaining} ر.س)` });
-  const safeCash = data.safeTransactions.filter(t => t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0) - data.safeTransactions.filter(t => t.type === 'withdrawal').reduce((sum, t) => sum + Number(t.amount), 0);
+  const safeCash = getSafeCash(data);
   if (amount > safeCash) return res.status(400).json({ error: `رصيد الصندوق غير كافٍ (${safeCash} ر.س)` });
   const delivery = { id: uid('p'), employeeId: employee.id, employeeName: employee.name, month, amount, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
   data.payrollDeliveries.push(delivery);
