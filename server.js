@@ -195,9 +195,11 @@ app.post('/api/stores', auth, admin, (req, res) => {
 });
 
 app.post('/api/collections', auth, (req, res) => {
-  const { storeId, date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح' } = req.body;
+  const { storeId, date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح', submissionId = '' } = req.body;
   if (!canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   const data = readData();
+  const duplicate = submissionId && data.collections.find(collection => collection.submissionId === submissionId);
+  if (duplicate) return res.json(duplicate);
   const store = data.stores.find(s => s.id === storeId && s.active);
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
   store.shiftType = store.shiftType || 'شفت واحد';
@@ -214,7 +216,7 @@ app.post('/api/collections', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
   const recordDate = date || today();
-  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, collectorId: req.user.id, collectorName: req.user.name, createdAt: new Date().toISOString() };
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: req.user.name, createdAt: new Date().toISOString() };
   data.collections.push(record);
 
   if (cashAmount > 0) {

@@ -3,6 +3,7 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 let me = null;
 let dashboardData = null;
 let privacyMode = false;
+let collectionSubmitting = false;
 
 function applyPrivacy() {
   const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal')];
@@ -242,7 +243,8 @@ $('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal')
 
 window.openCollection = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
-  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
+  const submissionId = globalThis.crypto?.randomUUID?.() || `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
   const updateCollectionShifts = () => {
     const store = (dashboardData?.stores || []).find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
@@ -251,7 +253,30 @@ window.openCollection = (storeId = '') => {
   };
   $('#collectionStoreId').onchange = updateCollectionShifts;
   updateCollectionShifts();
-  $('#collectionForm').onsubmit = async (event) => { event.preventDefault(); const form = new FormData(event.target); try { await api('/api/collections',{method:'POST',body:JSON.stringify(Object.fromEntries(form))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم حفظ التحصيل بنجاح'); } catch(error){toast(error.message)} };
+  $('#collectionForm').onsubmit = async (event) => {
+    event.preventDefault();
+    if (collectionSubmitting) return;
+    collectionSubmitting = true;
+    const formElement = event.target;
+    const submitButton = formElement.querySelector('button[type="submit"]');
+    const originalText = submitButton.textContent;
+    submitButton.disabled = true;
+    submitButton.textContent = 'جارٍ الحفظ...';
+    try {
+      await api('/api/collections', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(formElement))) });
+      $('#modal').classList.add('hidden');
+      await loadDashboard();
+      toast('تم حفظ التحصيل بنجاح');
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      collectionSubmitting = false;
+      if (formElement.isConnected && submitButton.isConnected) {
+        submitButton.disabled = false;
+        submitButton.textContent = originalText;
+      }
+    }
+  };
 };
 
 window.openExpense = (storeId = '') => {
