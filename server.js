@@ -14,6 +14,7 @@ const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? null : 'change-this-in-production-secret-key-2026');
 if (!JWT_SECRET) throw new Error('JWT_SECRET مطلوب في بيئة الإنتاج');
 const DATA_FILE = path.join(process.cwd(), 'data', 'database.json');
+const EMPLOYEE_PHOTO_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i;
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: '20mb' }));
@@ -662,6 +663,7 @@ app.post('/api/employees', auth, admin, (req, res) => {
   if (!/^\d{4}$/.test(password)) return res.status(400).json({ error: 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' });
   if (data.users.some(user => user.username.toLowerCase() === username.toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
+  if (!EMPLOYEE_PHOTO_DATA_URL.test(photo)) return res.status(400).json({ error: 'صورة العامل مطلوبة ويجب أن تكون صالحة' });
   const employee = { id: uid('w'), name, salary, storeIds, photo, active: true, createdAt: new Date().toISOString() };
   const user = { id: uid('u'), name, username, passwordHash: bcrypt.hashSync(password, 12), role: 'worker', active: true, storeIds, employeeId: employee.id };
   employee.userId = user.id;
@@ -681,7 +683,10 @@ app.put('/api/employees/:id', auth, admin, (req, res) => {
   employee.name = name;
   employee.salary = salary;
   employee.storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
-  if (typeof req.body.photo === 'string') employee.photo = req.body.photo;
+  if (typeof req.body.photo === 'string') {
+    if (req.body.photo && !EMPLOYEE_PHOTO_DATA_URL.test(req.body.photo)) return res.status(400).json({ error: 'صورة العامل غير صالحة' });
+    employee.photo = req.body.photo;
+  }
   if (req.body.photoZoom !== undefined) employee.photoZoom = Number(req.body.photoZoom) || 1;
   employee.active = req.body.active !== undefined ? Boolean(req.body.active) : true;
   employee.updatedAt = new Date().toISOString();
