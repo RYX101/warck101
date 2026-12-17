@@ -333,7 +333,9 @@ app.put('/api/users/:id', auth, admin, (req, res) => {
   if (username && data.users.some(u => u.id !== user.id && u.username.toLowerCase() === String(username).trim().toLowerCase())) {
     return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   }
-  if (password && String(password).length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (password && (user.employeeId ? !/^\d{4}$/.test(String(password)) : String(password).length < 8)) {
+    return res.status(400).json({ error: user.employeeId ? 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' : 'كلمة المرور لا تقل عن 8 أحرف' });
+  }
   user.name = String(name).trim();
   user.username = String(username).trim();
   if (password) user.passwordHash = bcrypt.hashSync(password, 12);
@@ -659,7 +661,7 @@ app.post('/api/employees', auth, admin, (req, res) => {
   const storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
   if (!storeIds.length || storeIds.some(storeId => !data.stores.some(store => store.id === storeId && store.active))) return res.status(400).json({ error: 'اختر محلًا واحدًا على الأقل لهذا العامل' });
   if (!username || !password) return res.status(400).json({ error: 'اسم دخول العامل وكلمة المرور مطلوبان' });
-  if (password.length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (!/^\d{4}$/.test(password)) return res.status(400).json({ error: 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' });
   if (data.users.some(user => user.username.toLowerCase() === username.toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
   const employee = { id: uid('w'), name, salary, storeIds, photo, active: true, createdAt: new Date().toISOString() };
@@ -701,7 +703,7 @@ app.put('/api/employees/:id/login', auth, admin, (req, res) => {
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
   if (!username) return res.status(400).json({ error: 'اسم المستخدم مطلوب' });
-  if (password && password.length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (password && !/^\d{4}$/.test(password)) return res.status(400).json({ error: 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' });
 
   let user = data.users.find(item => item.id === employee.userId || item.employeeId === employee.id);
   if (!user && !password) return res.status(400).json({ error: 'كلمة مرور جديدة مطلوبة لإنشاء الدخول' });
