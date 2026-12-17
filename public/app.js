@@ -25,6 +25,7 @@ const businessDate = (() => {
 })();
 const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(Number(n) || 0);
 const formatDateTime = (value) => value ? new Intl.DateTimeFormat('ar-SA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value)) : '—';
+const formatShiftHours = (start, end) => start && end ? `${start} – ${end}${end <= start ? ' (اليوم التالي)' : ''}` : 'غير محدد';
 let workerAttendanceStores = [];
 let workerAttendanceSubmitting = false;
 let workerCameraStream = null;
@@ -220,6 +221,7 @@ async function loadWorkerPortal() {
   $('#workerAssignedStores').textContent = workerAttendanceStores.length
     ? `يعمل في: ${workerAttendanceStores.map(store => store.name).join('، ')}`
     : 'لا يوجد فرع محدد';
+  $('#workerShiftHours').textContent = `الدوام: ${formatShiftHours(state.employee.shiftStart, state.employee.shiftEnd)}`;
   $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
   $('#workerAttendanceStore').innerHTML = workerAttendanceStores.map(store => `<option value="${escapeHtml(store.id)}">${escapeHtml(store.name)}</option>`).join('');
   workerCapturedPhoto = '';
@@ -475,6 +477,14 @@ async function loadEmployees() {
     return `<details class="employee-card"><summary class="employee-card-summary"><span class="employee-summary-person">${photo}<strong>${escapeHtml(employee.name)}</strong><span class="employee-summary-branches">يعمل في: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span></span><span class="employee-profile-toggle"><span>فتح بطاقة العامل</span><span>إغلاق البطاقة</span></span></summary><div class="employee-card-content"><div class="employee-card-head"><div class="employee-meta"><span>الراتب الأساسي: ${money(employee.salary)}</span><span>الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span><span>اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</span></div><div class="employee-actions"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="editEmployeeLogin('${employee.id}')">بيانات الدخول</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="employee-stats"><div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div><div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div><div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div></div><section class="employee-attendance"><div class="employee-section-title"><strong>التحضير والمغادرة</strong><span>${escapeHtml(month)} · ${employeeAttendance.length} سجل</span></div>${attendanceContent}</section><div class="employee-folds"><details class="employee-fold"><summary>الخصومات <span>${details.deductions.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div></details><details class="employee-fold"><summary>تسليمات الراتب <span>${details.deliveries.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></details></div></div></details>`;
   }));
   $('#employeesContent').innerHTML = sections.join('') || '<div class="panel empty">لا يوجد عمال مسجلون</div>';
+  $$('#employeesContent .employee-card').forEach((card, index) => {
+    const employee = employees[index];
+    const meta = card.querySelector('.employee-meta');
+    if (!employee || !meta) return;
+    const schedule = document.createElement('span');
+    schedule.textContent = `الدوام: ${formatShiftHours(employee.shiftStart, employee.shiftEnd)}`;
+    meta.append(schedule);
+  });
 }
 
 async function loadUsers() {
@@ -776,6 +786,8 @@ $('#employeesMonth').onchange = loadEmployees;
 $('#openEmployee').onclick = () => {
   const storeOptions = (dashboardData?.stores || []).map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
   openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><input id="employeePhotoData" name="photoData" type="hidden"><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات دخول العامل مخصصة له، وكلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
+  $('#employeeForm input[name="salary"]').closest('label').insertAdjacentHTML('afterend', '<label class="field">بداية الدوام<input name="shiftStart" type="time" required></label><label class="field">نهاية الدوام<input name="shiftEnd" type="time" required></label>');
+  $('#employeeForm .form-grid').insertAdjacentHTML('afterend', '<p class="muted">إذا انتهى الدوام بعد منتصف الليل، أدخل وقت النهاية في اليوم التالي.</p>');
   $('#employeePhotoFile').onchange = async event => {
     const file = event.target.files[0];
     if (!file) return;
@@ -829,6 +841,8 @@ window.editEmployee = async (employeeId) => {
       : `<div class="avatar" style="width:72px;height:72px">${employeeInitial}</div>`;
     const missingPhotoNote = hasUsableImageSource(employee.photo) ? '' : '<p class="muted" style="text-align:center;margin:0 0 12px">لا توجد صورة محفوظة؛ اختر صورة جديدة</p>';
     openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${employeePhotoPreview}</div></div><input id="editEmployeePhotoData" name="photoData" type="hidden">${missingPhotoNote}<div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    $('#editEmployeeForm input[name="salary"]').closest('label').insertAdjacentHTML('afterend', `<label class="field">بداية الدوام<input name="shiftStart" type="time" value="${escapeHtml(employee.shiftStart || '')}" required></label><label class="field">نهاية الدوام<input name="shiftEnd" type="time" value="${escapeHtml(employee.shiftEnd || '')}" required></label>`);
+    $('#editEmployeeForm .form-grid').insertAdjacentHTML('afterend', '<p class="muted">إذا انتهى الدوام بعد منتصف الليل، أدخل وقت النهاية في اليوم التالي.</p>');
     const form = $('#editEmployeeForm');
     const zoomInput = form.elements.photoZoom;
     zoomInput.oninput = () => { const image = $('#editEmployeePhotoImg'); if (image) image.style.transform = `scale(${zoomInput.value})`; };
@@ -861,7 +875,7 @@ window.editEmployee = async (employeeId) => {
         if (!hasUsableImageSource(photo)) { toast('انتظر تجهيز الصورة ثم احفظ التعديل'); return; }
       }
       if (!hasUsableImageSource(photo)) { toast('لم تُحفظ صورة لهذا العامل؛ اختر صورة جديدة'); return; }
-      const body = { name: fields.get('name'), salary: fields.get('salary'), storeIds: fields.getAll('storeIds'), photo: hasUsableImageSource(photo) ? photo : '', photoZoom: fields.get('photoZoom') };
+      const body = { name: fields.get('name'), salary: fields.get('salary'), shiftStart: fields.get('shiftStart'), shiftEnd: fields.get('shiftEnd'), storeIds: fields.getAll('storeIds'), photo: hasUsableImageSource(photo) ? photo : '', photoZoom: fields.get('photoZoom') };
       try { await api(`/api/employees/${employeeId}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadEmployees(); toast('تم تعديل العامل وصورته'); } catch(error){toast(error.message)}
     };
   } catch(error){toast(error.message)}
@@ -919,7 +933,7 @@ document.addEventListener('submit', async (event) => {
     if (!photoFile || typeof photoFile !== 'object' || photoFile.size === 0) { toast('اختر صورة للعامل'); return; }
     if (photoFile.size > 8 * 1024 * 1024) { toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
     if (!hasUsableImageSource(photo)) { toast('انتظر تجهيز الصورة ثم احفظ العامل'); return; }
-    const body = { name: fields.get('name'), salary: fields.get('salary'), username: fields.get('username'), password: fields.get('password'), storeIds: fields.getAll('storeIds'), photo };
+    const body = { name: fields.get('name'), salary: fields.get('salary'), shiftStart: fields.get('shiftStart'), shiftEnd: fields.get('shiftEnd'), username: fields.get('username'), password: fields.get('password'), storeIds: fields.getAll('storeIds'), photo };
     try {
       await api('/api/employees', { method: 'POST', body: JSON.stringify(body) });
       closeModal(); await loadEmployees(); toast('تم إضافة العامل');
