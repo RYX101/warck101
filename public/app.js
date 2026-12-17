@@ -24,6 +24,9 @@ const businessDate = (() => {
   return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
 })();
 const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(Number(n) || 0);
+const formatDateTime = (value) => value ? new Intl.DateTimeFormat('ar-SA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value)) : '—';
+let workerAttendanceStores = [];
+let workerAttendanceSubmitting = false;
 
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -64,21 +67,120 @@ $('#loginForm').onsubmit = async (event) => {
   $('#loginError').textContent = '';
   try {
     const user = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('#username').value, password: $('#password').value }) });
-    me = user;
-    $('#loginScreen').classList.add('hidden');
-    $('#app').classList.remove('hidden');
-    initApp();
+    await initApp(user);
   } catch (error) { $('#loginError').textContent = error.message; }
 };
 
-async function initApp() {
-  me = await api('/api/me');
+async function initApp(sessionUser = null) {
+  me = sessionUser || await api('/api/me');
+  $('#loginScreen').classList.add('hidden');
+  if (me.role === 'worker') {
+    $('#app').classList.add('hidden');
+    $('#workerPortal').classList.remove('hidden');
+    await loadWorkerPortal();
+    return;
+  }
+  $('#workerPortal').classList.add('hidden');
+  $('#app').classList.remove('hidden');
   $('#userName').textContent = me.name;
   $('#userRole').textContent = me.role === 'admin' ? 'مدير النظام' : 'عامل تحصيل';
   $('#avatar').textContent = me.name.slice(0, 1);
   $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
   $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
   await loadDashboard();
+}
+
+function optimizeAttendancePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = reject;
+      image.onload = () => {
+        const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(image.naturalWidth * scale);
+        canvas.height = Math.round(image.naturalHeight * scale);
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      image.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function loadWorkerPortal() {
+  const state = await api('/api/attendance/me');
+  workerAttendanceStores = state.stores || [];
+  $('#workerName').textContent = state.employee.name;
+  $('#workerAvatar').textContent = state.employee.name.slice(0, 1);
+  $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
+  $('#workerAttendanceStore').innerHTML = workerAttendanceStores.map(store => `<option value="${escapeHtml(store.id)}">${escapeHtml(store.name)}</option>`).join('');
+
+  const attendance = state.attendance;
+  const checkInForm = $('#workerCheckInForm');
+  const checkOutButton = $('#workerCheckOut');
+  const photoInput = $('#workerAttendancePhoto');
+  const submitButton = $('#workerCheckIn');
+  if (attendance?.checkInAt) {
+    $('#workerAttendanceStatus').textContent = `تم التحضير ${formatDateTime(attendance.checkInAt)}${attendance.checkOutAt ? `، والمغادرة ${formatDateTime(attendance.checkOutAt)}` : ''}`;
+    checkInForm.classList.add('hidden');
+    checkOutButton.classList.toggle('hidden', Boolean(attendance.checkOutAt));
+    checkOutButton.disabled = false;
+  } else if (workerAttendanceStores.length) {
+    $('#workerAttendanceStatus').textContent = 'اختر المحل والتقط صورة لتسجيل التحضير.';
+    checkInForm.classList.remove('hidden');
+    checkOutButton.classList.add('hidden');
+    submitButton.disabled = !photoInput.files.length;
+  } else {
+    $('#workerAttendanceStatus').textContent = 'لا يوجد محل مرتبط بحسابك. تواصل مع المدير.';
+    checkInForm.classList.add('hidden');
+    checkOutButton.classList.add('hidden');
+  }
+
+  photoInput.onchange = () => {
+    const file = photoInput.files[0];
+    submitButton.disabled = !file;
+    if (!file) return;
+    $('#workerPhotoPreview').src = URL.createObjectURL(file);
+    $('#workerPhotoPreview').classList.remove('hidden');
+  };
+  checkInForm.onsubmit = async event => {
+    event.preventDefault();
+    if (workerAttendanceSubmitting) return;
+    const file = photoInput.files[0];
+    if (!file) { toast('التقط صورة للتحضير أولاً'); return; }
+    workerAttendanceSubmitting = true;
+    submitButton.disabled = true;
+    submitButton.textContent = 'جارٍ تسجيل التحضير...';
+    try {
+      const photo = await optimizeAttendancePhoto(file);
+      await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:$('#workerAttendanceStore').value, photo }) });
+      await loadWorkerPortal();
+    } catch (error) {
+      toast(error.message);
+      submitButton.disabled = false;
+      submitButton.textContent = 'تسجيل التحضير';
+    } finally {
+      workerAttendanceSubmitting = false;
+    }
+  };
+  checkOutButton.onclick = async () => {
+    if (workerAttendanceSubmitting) return;
+    workerAttendanceSubmitting = true;
+    checkOutButton.disabled = true;
+    try {
+      await api('/api/attendance/check-out', { method:'POST', body:'{}' });
+      await loadWorkerPortal();
+    } catch (error) {
+      toast(error.message);
+      checkOutButton.disabled = false;
+    } finally {
+      workerAttendanceSubmitting = false;
+    }
+  };
 }
 
 async function loadDashboard(date = businessDate) {
@@ -110,7 +212,7 @@ function switchView(name) {
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $$('.view').forEach((view) => view.classList.remove('active'));
   $(`#${name}View`).classList.add('active');
-  $('#viewTitle').textContent = { dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', users: 'المستخدمون والصلاحيات' }[name];
+  $('#viewTitle').textContent = { dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
   if (name === 'stores') loadStores();
   if (name === 'safe') loadSafe();
   if (name === 'reports') { populateReportFilters().then(loadReport); }
@@ -220,7 +322,11 @@ async function loadEmployees() {
   if (me.role !== 'admin') return;
   if (!$('#employeesMonth').value) $('#employeesMonth').value = today.slice(0, 7);
   const month = $('#employeesMonth').value;
-  const employees = await api(`/api/employees?month=${encodeURIComponent(month)}`);
+  const [employees, attendance, stores] = await Promise.all([
+    api(`/api/employees?month=${encodeURIComponent(month)}`),
+    api(`/api/attendance?month=${encodeURIComponent(month)}`),
+    api('/api/stores')
+  ]);
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
     const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
@@ -230,7 +336,15 @@ async function loadEmployees() {
     const photo = employee.photo
       ? `<div style="width:54px;height:54px;border-radius:50%;overflow:hidden"><img src="${employee.photo}" alt="${escapeHtml(employee.name)}" style="width:54px;height:54px;border-radius:50%;object-fit:cover;transform:scale(${photoZoom});border:2px solid #e7ecf1"></div>`
       : `<div class="avatar" style="width:54px;height:54px">${escapeHtml(employee.name.slice(0,1))}</div>`;
-    return `<div class="panel" style="margin-bottom:16px;padding:16px"><div class="employee-card-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="display:flex;align-items:center;gap:10px">${photo}<div><strong>${escapeHtml(employee.name)}</strong><div class="muted" style="font-size:13px">الراتب الأساسي: ${money(employee.salary)}</div><div class="muted" style="font-size:12px">الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</div></div></div><div class="employee-actions" style="display:flex;gap:8px"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="summary-grid" style="grid-template-columns:repeat(3,1fr)"><article class="stat-card"><div><p>الخصومات</p><strong>${money(details.deductionsTotal)}</strong></div></article><article class="stat-card"><div><p>المسلّم</p><strong>${money(details.paid)}</strong></div></article><article class="stat-card"><div><p>المتبقي</p><strong>${money(details.remaining)}</strong></div></article></div><div class="form-grid" style="margin-top:14px"><div class="panel table-wrap"><div style="padding:12px"><strong>الخصومات</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th></th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div><div class="panel table-wrap"><div style="padding:12px"><strong>تسليمات الراتب</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th></th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></div></div>`;
+    const employeeAttendance = attendance.filter(record => record.employeeId === employee.id);
+    const attendanceRows = employeeAttendance.map(record => {
+      const storeName = stores.find(store => store.id === record.storeId)?.name || '—';
+      const checkInPhoto = record.checkInPhotoUrl
+        ? `<a href="${record.checkInPhotoUrl}" target="_blank" rel="noopener"><img src="${record.checkInPhotoUrl}" alt="صورة تحضير ${escapeHtml(employee.name)}" loading="lazy" style="width:52px;height:52px;border-radius:8px;object-fit:cover"></a>`
+        : '—';
+      return `<tr><td>${escapeHtml(record.date)}</td><td>${escapeHtml(storeName)}</td><td>${escapeHtml(formatDateTime(record.checkInAt))}</td><td>${checkInPhoto}</td><td>${escapeHtml(formatDateTime(record.checkOutAt))}</td></tr>`;
+    }).join('');
+    return `<div class="panel" style="margin-bottom:16px;padding:16px"><div class="employee-card-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="display:flex;align-items:center;gap:10px">${photo}<div><strong>${escapeHtml(employee.name)}</strong><div class="muted" style="font-size:13px">الراتب الأساسي: ${money(employee.salary)}</div><div class="muted" style="font-size:12px">الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</div><div class="muted" style="font-size:12px">اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</div></div></div><div class="employee-actions" style="display:flex;gap:8px"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="editEmployeeLogin('${employee.id}')">بيانات الدخول</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="summary-grid" style="grid-template-columns:repeat(3,1fr)"><article class="stat-card"><div><p>الخصومات</p><strong>${money(details.deductionsTotal)}</strong></div></article><article class="stat-card"><div><p>المسلّم</p><strong>${money(details.paid)}</strong></div></article><article class="stat-card"><div><p>المتبقي</p><strong>${money(details.remaining)}</strong></div></article></div><div class="panel table-wrap" style="margin-top:14px"><div style="padding:12px"><strong>سجل التحضير والمغادرة — ${escapeHtml(month)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المحل</th><th>وقت التحضير</th><th>صورة التحضير</th><th>وقت المغادرة</th></tr></thead><tbody>${attendanceRows || '<tr><td colspan="5" class="empty">لا يوجد حضور مسجل لهذا الشهر</td></tr>'}</tbody></table></div><div class="form-grid" style="margin-top:14px"><div class="panel table-wrap"><div style="padding:12px"><strong>الخصومات</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th></th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div><div class="panel table-wrap"><div style="padding:12px"><strong>تسليمات الراتب</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th></th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></div></div>`;
   }));
   $('#employeesContent').innerHTML = sections.join('') || '<div class="panel empty">لا يوجد عمال مسجلون</div>';
 }
@@ -238,7 +352,7 @@ async function loadEmployees() {
 async function loadUsers() {
   if (me.role !== 'admin') return;
   const data = await api('/api/dashboard?date=' + today);
-  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${(data.users || []).map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${(data.users || []).map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : user.role === 'worker' ? 'عامل دوام' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function openModal(title, body) {
@@ -467,6 +581,27 @@ window.deleteUser = async (id, name) => {
   if (!confirm(`حذف المستخدم ${name || ''}؟`)) return;
   try { await api(`/api/users/${id}`, { method:'DELETE' }); await loadUsers(); toast('تم حذف المستخدم'); } catch(error){toast(error.message)}
 };
+
+window.editEmployeeLogin = async (employeeId) => {
+  try {
+    const month = $('#employeesMonth').value || today.slice(0, 7);
+    const employee = (await api(`/api/employees?month=${encodeURIComponent(month)}`)).find(item => item.id === employeeId);
+    if (!employee) throw new Error('العامل غير موجود');
+    const hasLogin = Boolean(employee.loginUsername);
+    openModal('بيانات دخول العامل', `<form id="employeeLoginForm"><div class="form-grid"><label class="field">اسم المستخدم<input name="username" value="${escapeHtml(employee.loginUsername || '')}" required autocomplete="username"></label><label class="field">${hasLogin ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور'}<input name="password" type="password" minlength="8" ${hasLogin ? '' : 'required'} autocomplete="new-password" placeholder="${hasLogin ? 'اتركها فارغة للإبقاء على الحالية' : '8 أحرف على الأقل'}"></label></div><p class="muted">يسجل العامل بهذا الحساب للدخول إلى التحضير والمغادرة فقط.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ بيانات الدخول</button></div></form>`);
+    $('#employeeLoginForm').onsubmit = async event => {
+      event.preventDefault();
+      const fields = new FormData(event.target);
+      try {
+        await api(`/api/employees/${employeeId}/login`, { method:'PUT', body:JSON.stringify({ username:fields.get('username'), password:fields.get('password') }) });
+        closeModal();
+        await loadEmployees();
+        toast('تم حفظ بيانات دخول العامل');
+      } catch (error) { toast(error.message); }
+    };
+  } catch (error) { toast(error.message); }
+};
+
 $('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
 $('#openStoreQuick').onclick = () => $('#openStore').click();
 
@@ -475,7 +610,7 @@ $('#openWithdrawal').onclick = window.createWithdrawalDestination;
 $('#employeesMonth').onchange = loadEmployees;
 $('#openEmployee').onclick = () => {
   const storeOptions = (dashboardData?.stores || []).map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
-  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/*" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
+  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="8" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/*" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات الدخول مخصصة للعامل، وكلمة المرور 8 أحرف على الأقل.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
   $('#employeePhotoFile').onchange = event => {
     const file = event.target.files[0];
     if (!file) return;
@@ -562,13 +697,15 @@ $('#openUser').onclick = () => {
   openModal('مستخدم جديد', `<form id="userForm"><div class="form-grid"><label class="field">الاسم الكامل<input name="name" required></label><label class="field">اسم المستخدم<input name="username" required></label><label class="field">كلمة المرور<input name="password" type="password" minlength="8" required></label><label class="field">الدور<select name="role"><option value="collector">عامل تحصيل</option><option value="admin">مدير</option></select></label><label class="field full">المحلات المصرح بها<div style="display:grid;gap:8px;margin-top:8px">${options}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">إنشاء المستخدم</button></div></form>`);
 };
 
-$('#logoutBtn').onclick = async () => { try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
+const logoutCurrentSession = async () => { try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
+$('#logoutBtn').onclick = logoutCurrentSession;
+$('#workerLogoutBtn').onclick = logoutCurrentSession;
 const logoutBtnMobile = $('#logoutBtnMobile');
 if (logoutBtnMobile) logoutBtnMobile.onclick = $('#logoutBtn').onclick;
 
 (async () => {
-  try { await api('/api/me'); me = await api('/api/me'); $('#loginScreen').classList.add('hidden'); $('#app').classList.remove('hidden'); initApp(); }
-  catch { $('#loginScreen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
+  try { await initApp(await api('/api/me')); }
+  catch { $('#loginScreen').classList.remove('hidden'); $('#app').classList.add('hidden'); $('#workerPortal').classList.add('hidden'); }
 })();
 
 document.addEventListener('submit', async (event) => {
@@ -589,7 +726,7 @@ document.addEventListener('submit', async (event) => {
         reader.readAsDataURL(photoFile);
       });
     }
-    const body = { name: fields.get('name'), salary: fields.get('salary'), storeIds: fields.getAll('storeIds'), photo };
+    const body = { name: fields.get('name'), salary: fields.get('salary'), username: fields.get('username'), password: fields.get('password'), storeIds: fields.getAll('storeIds'), photo };
     try {
       await api('/api/employees', { method: 'POST', body: JSON.stringify(body) });
       closeModal(); await loadEmployees(); toast('تم إضافة العامل');

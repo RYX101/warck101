@@ -47,13 +47,31 @@
       <section id="storesView" class="view"><div class="toolbar"><div><h3>المحلات</h3><p class="muted">إدارة المحلات وحركة التحصيل اليومية</p></div><button id="openStore" class="primary admin-only">＋ محل جديد</button></div><div id="storesTable"></div></section>
       <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
       <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
-      <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">الراتب والخصومات وتسليم الراتب من الصندوق</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div><div id="employeesContent"></div></section>
+      <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div><div id="employeesContent"></div></section>
       <section id="usersView" class="view"><div class="toolbar"><div><h3>المستخدمون</h3><p class="muted">إضافة العمال وتحديد المحلات المتاحة لهم</p></div><button id="openUser" class="primary">＋ مستخدم جديد</button></div><div id="usersTable"></div></section>
     </main>
   </div>
 
+  <div id="workerPortal" class="worker-portal hidden" style="max-width:720px;margin:24px auto;padding:16px">
+    <header class="topbar" style="margin-bottom:16px"><div><p id="workerDate" class="muted"></p><h2>دوام العامل</h2></div><div class="profile"><div class="avatar" id="workerAvatar">ع</div><div><strong id="workerName"></strong><span>حساب عامل</span></div></div></header>
+    <section class="panel" style="padding:20px">
+      <h3>التحضير والمغادرة</h3>
+      <p id="workerAttendanceStatus" class="muted">جارٍ تحميل سجل الدوام...</p>
+      <form id="workerCheckInForm" class="hidden">
+        <div class="form-grid">
+          <label class="field">المحل<select id="workerAttendanceStore" name="storeId" required></select></label>
+          <label class="field full">صورة التحضير<input id="workerAttendancePhoto" type="file" accept="image/*" capture="user" required></label>
+        </div>
+        <img id="workerPhotoPreview" class="hidden" alt="معاينة صورة التحضير" style="display:block;width:120px;height:120px;object-fit:cover;border-radius:50%;margin:12px auto">
+        <button id="workerCheckIn" class="primary full" type="submit" disabled>تسجيل التحضير</button>
+      </form>
+      <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
+    </section>
+    <button id="workerLogoutBtn" class="secondary full" type="button" style="margin-top:12px">تسجيل الخروج</button>
+  </div>
+
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261216-withdrawal-groups1"></script>
+  <script src="/app.js?v=20261217-worker-attendance2"></script>
 </body>
 </html>

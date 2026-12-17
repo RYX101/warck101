@@ -170,7 +170,17 @@ function admin(req, res, next) {
   next();
 }
 function canUseStore(req, storeId) {
-  return req.user.role === 'admin' || (req.user.storeIds || []).includes(storeId);
+  return req.user.role === 'admin' || (req.user.role === 'collector' && (req.user.storeIds || []).includes(storeId));
+}
+function getWorkerEmployee(data, userId) {
+  const user = data.users.find(item => item.id === userId && item.role === 'worker' && item.active);
+  if (!user?.employeeId) return null;
+  const employee = data.employees.find(item => item.id === user.employeeId && item.active);
+  return employee ? { user, employee } : null;
+}
+function workerOnly(req, res, next) {
+  if (req.user.role !== 'worker') return res.status(403).json({ error: 'هذه الخدمة مخصصة لحساب العامل' });
+  next();
 }
 
 app.post('/api/login', loginLimiter, (req, res) => {
@@ -188,6 +198,7 @@ app.post('/api/logout', auth, (req, res) => { res.clearCookie('auth'); res.json(
 app.get('/api/me', auth, (req, res) => res.json(req.user));
 
 app.get('/api/dashboard', auth, (req, res) => {
+  if (req.user.role === 'worker') return res.status(403).json({ error: 'غير مصرح' });
   const data = readData();
   const date = String(req.query.date || today());
   const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
@@ -326,9 +337,17 @@ app.put('/api/users/:id', auth, admin, (req, res) => {
   user.name = String(name).trim();
   user.username = String(username).trim();
   if (password) user.passwordHash = bcrypt.hashSync(password, 12);
-  user.role = role === 'admin' ? 'admin' : 'collector';
+  user.role = user.employeeId ? 'worker' : (role === 'admin' ? 'admin' : 'collector');
   user.active = active !== undefined ? Boolean(active) : true;
   user.storeIds = Array.isArray(storeIds) ? storeIds : [];
+  if (user.employeeId) {
+    const employee = data.employees.find(item => item.id === user.employeeId);
+    if (employee) {
+      employee.name = user.name;
+      employee.storeIds = user.storeIds;
+      employee.active = user.active;
+    }
+  }
   writeData(data);
   res.json(user);
 });
@@ -352,6 +371,11 @@ app.delete('/api/users/:id', auth, admin, (req, res) => {
   if (data.users[userIndex].id === req.user.id) return res.status(400).json({ error: 'لا يمكن حذف حسابك الحالي' });
   const remainingAdmins = data.users.filter(u => u.active && u.role === 'admin' && u.id !== req.params.id);
   if (data.users[userIndex].role === 'admin' && remainingAdmins.length === 0) return res.status(400).json({ error: 'يجب إبقاء مدير واحد نشط على الأقل' });
+  const removedUser = data.users[userIndex];
+  if (removedUser.employeeId) {
+    const employee = data.employees.find(item => item.id === removedUser.employeeId);
+    if (employee) employee.userId = null;
+  }
   data.users.splice(userIndex, 1);
   writeData(data);
   res.json({ ok: true });
@@ -367,6 +391,7 @@ app.get('/api/stores/:id', auth, (req, res) => {
   const data = readData();
   const store = data.stores.find(s => s.id === req.params.id);
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  if (!canUseStore(req, store.id)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   res.json(store);
 });
 
@@ -436,6 +461,7 @@ app.get('/api/collections/:id', auth, (req, res) => {
   const data = readData();
   const collection = data.collections.find(c => c.id === req.params.id);
   if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   res.json(collection);
 });
 
@@ -506,6 +532,7 @@ app.get('/api/expenses/:id', auth, (req, res) => {
   const data = readData();
   const expense = data.expenses.find(e => e.id === req.params.id);
   if (!expense) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (!canUseStore(req, expense.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   res.json(expense);
 });
 
@@ -548,10 +575,11 @@ app.get('/api/safe/transactions/:id', auth, (req, res) => {
   const data = readData();
   const transaction = data.safeTransactions.find(t => t.id === req.params.id);
   if (!transaction) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (!canUseStore(req, transaction.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا السجل' });
   res.json(transaction);
 });
 
-app.get('/api/safe/destinations', auth, (req, res) => {
+app.get('/api/safe/destinations', auth, admin, (req, res) => {
   res.json(getWithdrawalDestinations(readData()));
 });
 
@@ -614,7 +642,8 @@ app.get('/api/employees', auth, admin, (req, res) => {
   const employees = data.employees.filter(e => e.active).map(employee => {
     const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
     const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
-    return { ...employee, month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
+    const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
+    return { ...employee, loginUsername: loginUser?.username || '', month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
   });
   res.json(employees);
 });
@@ -623,12 +652,22 @@ app.post('/api/employees', auth, admin, (req, res) => {
   const data = readData();
   const name = String(req.body.name || '').trim();
   const salary = Number(req.body.salary);
+  const username = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
   if (!name) return res.status(400).json({ error: 'اسم العامل مطلوب' });
   if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
   const storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
+  if (!storeIds.length || storeIds.some(storeId => !data.stores.some(store => store.id === storeId && store.active))) return res.status(400).json({ error: 'اختر محلًا واحدًا على الأقل لهذا العامل' });
+  if (!username || !password) return res.status(400).json({ error: 'اسم دخول العامل وكلمة المرور مطلوبان' });
+  if (password.length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (data.users.some(user => user.username.toLowerCase() === username.toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
   const employee = { id: uid('w'), name, salary, storeIds, photo, active: true, createdAt: new Date().toISOString() };
-  data.employees.push(employee); writeData(data); res.status(201).json(employee);
+  const user = { id: uid('u'), name, username, passwordHash: bcrypt.hashSync(password, 12), role: 'worker', active: true, storeIds, employeeId: employee.id };
+  employee.userId = user.id;
+  data.employees.push(employee);
+  data.users.push(user);
+  writeData(data); res.status(201).json({ ...employee, loginUsername: user.username });
 });
 
 app.put('/api/employees/:id', auth, admin, (req, res) => {
@@ -646,7 +685,44 @@ app.put('/api/employees/:id', auth, admin, (req, res) => {
   if (req.body.photoZoom !== undefined) employee.photoZoom = Number(req.body.photoZoom) || 1;
   employee.active = req.body.active !== undefined ? Boolean(req.body.active) : true;
   employee.updatedAt = new Date().toISOString();
+  const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
+  if (loginUser) {
+    loginUser.name = employee.name;
+    loginUser.storeIds = employee.storeIds;
+    loginUser.active = employee.active;
+  }
   writeData(data); res.json(employee);
+});
+
+app.put('/api/employees/:id/login', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(item => item.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const username = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
+  if (!username) return res.status(400).json({ error: 'اسم المستخدم مطلوب' });
+  if (password && password.length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+
+  let user = data.users.find(item => item.id === employee.userId || item.employeeId === employee.id);
+  if (!user && !password) return res.status(400).json({ error: 'كلمة مرور جديدة مطلوبة لإنشاء الدخول' });
+  if (data.users.some(item => item.id !== user?.id && item.username.toLowerCase() === username.toLowerCase())) {
+    return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
+  }
+
+  if (!user) {
+    user = { id: uid('u'), name: employee.name, username, passwordHash: bcrypt.hashSync(password, 12), role: 'worker', active: employee.active, storeIds: employee.storeIds, employeeId: employee.id };
+    data.users.push(user);
+    employee.userId = user.id;
+  } else {
+    user.name = employee.name;
+    user.username = username;
+    user.role = 'worker';
+    user.active = employee.active;
+    user.storeIds = employee.storeIds;
+    if (password) user.passwordHash = bcrypt.hashSync(password, 12);
+  }
+  writeData(data);
+  res.json({ id: user.id, username: user.username });
 });
 
 app.delete('/api/employees/:id', auth, admin, (req, res) => {
@@ -655,6 +731,8 @@ app.delete('/api/employees/:id', auth, admin, (req, res) => {
   if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
   employee.active = false;
   employee.updatedAt = new Date().toISOString();
+  const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
+  if (loginUser) loginUser.active = false;
   writeData(data); res.json({ ok: true });
 });
 
@@ -668,6 +746,99 @@ app.get('/api/employees/:id/details', auth, admin, (req, res) => {
   const deductionsTotal = deductions.reduce((sum, d) => sum + Number(d.amount), 0);
   const paid = deliveries.reduce((sum, p) => sum + Number(p.amount), 0);
   res.json({ ...employee, month, deductions, deliveries, deductionsTotal, paid, remaining: Number(employee.salary) - deductionsTotal - paid });
+});
+
+app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
+  const data = readData();
+  const linked = getWorkerEmployee(data, req.user.id);
+  if (!linked) return res.status(403).json({ error: 'حساب العامل غير مرتبط بسجل عامل نشط' });
+  const date = today();
+  const records = Array.isArray(data.attendance) ? data.attendance : [];
+  const openRecord = records.filter(record => record.employeeId === linked.employee.id && record.checkInAt && !record.checkOutAt)
+    .sort((a, b) => String(b.checkInAt).localeCompare(String(a.checkInAt)))[0];
+  const attendance = openRecord || records.find(record => record.employeeId === linked.employee.id && record.date === date) || null;
+  const stores = data.stores.filter(store => store.active && linked.employee.storeIds.includes(store.id)).map(store => ({ id: store.id, name: store.name }));
+  const summary = attendance ? {
+    id: attendance.id,
+    date: attendance.date,
+    storeId: attendance.storeId,
+    checkInAt: attendance.checkInAt,
+    checkOutAt: attendance.checkOutAt || null
+  } : null;
+  res.json({ employee: { id: linked.employee.id, name: linked.employee.name }, stores, attendance: summary });
+});
+
+app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {
+  const data = readData();
+  const linked = getWorkerEmployee(data, req.user.id);
+  if (!linked) return res.status(403).json({ error: 'حساب العامل غير مرتبط بسجل عامل نشط' });
+  const storeId = String(req.body.storeId || '');
+  const store = data.stores.find(item => item.id === storeId && item.active && linked.employee.storeIds.includes(item.id));
+  if (!store) return res.status(400).json({ error: 'اختر محلًا مسجلًا لك' });
+  const photo = String(req.body.photo || '');
+  if (photo.length > 7 * 1024 * 1024 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) {
+    return res.status(400).json({ error: 'التقط صورة واضحة للعامل ثم أعد المحاولة' });
+  }
+
+  if (!Array.isArray(data.attendance)) data.attendance = [];
+  const date = today();
+  if (data.attendance.some(record => record.employeeId === linked.employee.id && record.date === date)) {
+    return res.status(409).json({ error: 'التحضير مسجل لهذا اليوم بالفعل' });
+  }
+  if (data.attendance.some(record => record.employeeId === linked.employee.id && record.checkInAt && !record.checkOutAt)) {
+    return res.status(409).json({ error: 'سجل المغادرة السابقة أولاً' });
+  }
+
+  const record = {
+    id: uid('a'), employeeId: linked.employee.id, storeId, date,
+    checkInAt: new Date().toISOString(), checkInPhoto: photo,
+    checkOutAt: null, createdAt: new Date().toISOString()
+  };
+  data.attendance.push(record);
+  writeData(data);
+  res.status(201).json({ id: record.id, date: record.date, storeId: record.storeId, checkInAt: record.checkInAt });
+});
+
+app.post('/api/attendance/check-out', auth, workerOnly, (req, res) => {
+  const data = readData();
+  const linked = getWorkerEmployee(data, req.user.id);
+  if (!linked) return res.status(403).json({ error: 'حساب العامل غير مرتبط بسجل عامل نشط' });
+  const record = (Array.isArray(data.attendance) ? data.attendance : [])
+    .filter(item => item.employeeId === linked.employee.id && item.checkInAt && !item.checkOutAt)
+    .sort((a, b) => String(b.checkInAt).localeCompare(String(a.checkInAt)))[0];
+  if (!record) return res.status(400).json({ error: 'لا يوجد تحضير مفتوح لتسجيل المغادرة' });
+  record.checkOutAt = new Date().toISOString();
+  writeData(data);
+  res.json({ id: record.id, date: record.date, checkInAt: record.checkInAt, checkOutAt: record.checkOutAt });
+});
+
+app.get('/api/attendance', auth, admin, (req, res) => {
+  const month = String(req.query.month || today().slice(0, 7));
+  if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: 'الشهر غير صالح' });
+  const data = readData();
+  const records = (Array.isArray(data.attendance) ? data.attendance : [])
+    .filter(record => String(record.date || '').startsWith(month))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.checkInAt).localeCompare(String(a.checkInAt)))
+    .map(({ checkInPhoto, checkOutPhoto, ...record }) => ({
+      ...record,
+      checkInPhotoUrl: checkInPhoto ? `/api/attendance/${encodeURIComponent(record.id)}/photo/check-in` : '',
+      checkOutPhotoUrl: checkOutPhoto ? `/api/attendance/${encodeURIComponent(record.id)}/photo/check-out` : ''
+    }));
+  res.json(records);
+});
+
+app.get('/api/attendance/:id/photo/:kind', auth, (req, res) => {
+  const data = readData();
+  const record = (Array.isArray(data.attendance) ? data.attendance : []).find(item => item.id === req.params.id);
+  if (!record) return res.status(404).json({ error: 'سجل الحضور غير موجود' });
+  const linkedUser = data.users.find(user => user.id === req.user.id && user.role === 'worker' && user.employeeId === record.employeeId);
+  if (req.user.role !== 'admin' && !linkedUser) return res.status(403).json({ error: 'لا تملك صلاحية لعرض الصورة' });
+  const photo = req.params.kind === 'check-in' ? record.checkInPhoto : req.params.kind === 'check-out' ? record.checkOutPhoto : '';
+  const match = String(photo || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return res.status(404).json({ error: 'الصورة غير موجودة' });
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Type', match[1]);
+  res.send(Buffer.from(match[2], 'base64'));
 });
 
 app.post('/api/employees/:id/deductions', auth, admin, (req, res) => {
