@@ -319,7 +319,7 @@ app.post('/api/users', auth, admin, (req, res) => {
   const data = readData();
   const { name, username, password, role = 'collector', storeIds = [] } = req.body;
   if (!name || !username || !password) return res.status(400).json({ error: 'جميع حقول المستخدم مطلوبة' });
-  if (String(password).length < 8) return res.status(400).json({ error: 'كلمة المرور لا تقل عن 8 أحرف' });
+  if (!/^\d{4}$/.test(String(password))) return res.status(400).json({ error: 'كلمة المرور يجب أن تتكون من 4 أرقام' });
   if (data.users.some(u => u.username.toLowerCase() === String(username).trim().toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   const user = { id: uid('u'), name: String(name).trim(), username: String(username).trim(), passwordHash: bcrypt.hashSync(password, 12), role: role === 'admin' ? 'admin' : 'collector', active: true, storeIds: Array.isArray(storeIds) ? storeIds : [] };
   data.users.push(user); writeData(data); res.status(201).json(user);
@@ -333,9 +333,7 @@ app.put('/api/users/:id', auth, admin, (req, res) => {
   if (username && data.users.some(u => u.id !== user.id && u.username.toLowerCase() === String(username).trim().toLowerCase())) {
     return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   }
-  if (password && (user.employeeId ? !/^\d{4}$/.test(String(password)) : String(password).length < 8)) {
-    return res.status(400).json({ error: user.employeeId ? 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' : 'كلمة المرور لا تقل عن 8 أحرف' });
-  }
+  if (password && !/^\d{4}$/.test(String(password))) return res.status(400).json({ error: 'كلمة المرور يجب أن تتكون من 4 أرقام' });
   user.name = String(name).trim();
   user.username = String(username).trim();
   if (password) user.passwordHash = bcrypt.hashSync(password, 12);
