@@ -775,21 +775,30 @@ $('#openWithdrawal').onclick = window.createWithdrawalDestination;
 $('#employeesMonth').onchange = loadEmployees;
 $('#openEmployee').onclick = () => {
   const storeOptions = (dashboardData?.stores || []).map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
-  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات دخول العامل مخصصة له، وكلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
+  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><input id="employeePhotoData" name="photoData" type="hidden"><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات دخول العامل مخصصة له، وكلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
   $('#employeePhotoFile').onchange = async event => {
     const file = event.target.files[0];
     if (!file) return;
+    const photoData = $('#employeePhotoData');
+    const saveButton = $('#employeeForm .primary');
+    photoData.value = '';
     if (file.size > 8 * 1024 * 1024) {
       event.target.value = '';
       toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت');
       return;
     }
+    saveButton.disabled = true;
+    saveButton.textContent = 'جار تجهيز الصورة…';
     try {
       const photo = await readEmployeePhoto(file);
+      photoData.value = photo;
       $('#employeePhotoPreview').innerHTML = `<img src="${photo}" alt="معاينة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`;
     } catch (error) {
       event.target.value = '';
       toast(error.message);
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = 'حفظ العامل';
     }
   };
 };
@@ -819,19 +828,28 @@ window.editEmployee = async (employeeId) => {
       ? `<div class="avatar employee-photo-fallback hidden" style="width:72px;height:72px">${employeeInitial}</div><img id="editEmployeePhotoImg" class="employee-profile-photo" src="${escapeHtml(employee.photo)}" alt="صورة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover;transform:scale(${zoom})">`
       : `<div class="avatar" style="width:72px;height:72px">${employeeInitial}</div>`;
     const missingPhotoNote = hasUsableImageSource(employee.photo) ? '' : '<p class="muted" style="text-align:center;margin:0 0 12px">لا توجد صورة محفوظة؛ اختر صورة جديدة</p>';
-    openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${employeePhotoPreview}</div></div>${missingPhotoNote}<div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${employeePhotoPreview}</div></div><input id="editEmployeePhotoData" name="photoData" type="hidden">${missingPhotoNote}<div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     const form = $('#editEmployeeForm');
     const zoomInput = form.elements.photoZoom;
     zoomInput.oninput = () => { const image = $('#editEmployeePhotoImg'); if (image) image.style.transform = `scale(${zoomInput.value})`; };
     $('#editEmployeePhotoFile').onchange = async event => {
       const file = event.target.files[0]; if (!file) return;
+      const photoData = $('#editEmployeePhotoData');
+      const saveButton = $('#editEmployeeForm .primary');
+      photoData.value = '';
       if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
+      saveButton.disabled = true;
+      saveButton.textContent = 'جار تجهيز الصورة…';
       try {
         const photo = await readEmployeePhoto(file);
+        photoData.value = photo;
         $('#editEmployeePhotoPreview').innerHTML = `<div class="avatar employee-photo-fallback hidden" style="width:72px;height:72px">${employeeInitial}</div><img id="editEmployeePhotoImg" class="employee-profile-photo" src="${photo}" alt="صورة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover;transform:scale(${zoomInput.value})">`;
       } catch (error) {
         event.target.value = '';
         toast(error.message);
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = 'حفظ التعديل';
       }
     };
     form.onsubmit = async event => {
@@ -839,9 +857,10 @@ window.editEmployee = async (employeeId) => {
       const fields = new FormData(form); let photo = employee.photo || '';
       const photoFile = fields.get('photoFile');
       if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) {
-        try { photo = await readEmployeePhoto(photoFile); }
-        catch (error) { toast(error.message); return; }
+        photo = String(fields.get('photoData') || '');
+        if (!hasUsableImageSource(photo)) { toast('انتظر تجهيز الصورة ثم احفظ التعديل'); return; }
       }
+      if (!hasUsableImageSource(photo)) { toast('لم تُحفظ صورة لهذا العامل؛ اختر صورة جديدة'); return; }
       const body = { name: fields.get('name'), salary: fields.get('salary'), storeIds: fields.getAll('storeIds'), photo: hasUsableImageSource(photo) ? photo : '', photoZoom: fields.get('photoZoom') };
       try { await api(`/api/employees/${employeeId}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadEmployees(); toast('تم تعديل العامل وصورته'); } catch(error){toast(error.message)}
     };
@@ -895,17 +914,11 @@ document.addEventListener('submit', async (event) => {
   if (event.target.id === 'employeeForm') {
     event.preventDefault();
     const fields = new FormData(event.target);
-    let photo = '';
+    let photo = String(fields.get('photoData') || '');
     const photoFile = fields.get('photoFile');
-    if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) {
-      if (photoFile.size > 8 * 1024 * 1024) {
-        toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت');
-        return;
-      }
-      try { photo = await readEmployeePhoto(photoFile); }
-      catch (error) { toast(error.message); return; }
-    }
-    if (!hasUsableImageSource(photo)) { toast('صورة العامل مطلوبة؛ اختر صورة JPG أو PNG'); return; }
+    if (!photoFile || typeof photoFile !== 'object' || photoFile.size === 0) { toast('اختر صورة للعامل'); return; }
+    if (photoFile.size > 8 * 1024 * 1024) { toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
+    if (!hasUsableImageSource(photo)) { toast('انتظر تجهيز الصورة ثم احفظ العامل'); return; }
     const body = { name: fields.get('name'), salary: fields.get('salary'), username: fields.get('username'), password: fields.get('password'), storeIds: fields.getAll('storeIds'), photo };
     try {
       await api('/api/employees', { method: 'POST', body: JSON.stringify(body) });
