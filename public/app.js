@@ -47,31 +47,43 @@ function hasUsableImageSource(value) {
   return /^https?:\/\//i.test(source) || source.startsWith('/');
 }
 
-function readEmployeePhoto(file) {
-  return new Promise((resolve, reject) => {
+async function readEmployeePhoto(file) {
+  let sourceFile = file;
+  const heicFile = /\.(heic|heif)$/i.test(file.name || '') || /image\/(heic|heif)/i.test(file.type || '');
+  if (heicFile) {
+    if (typeof window.heic2any !== 'function') throw new Error('تعذر تشغيل تحويل HEIC؛ حدّث الصفحة ثم أعد المحاولة');
+    try {
+      sourceFile = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.86 });
+      if (Array.isArray(sourceFile)) sourceFile = sourceFile[0];
+    } catch {
+      throw new Error('تعذر تحويل صورة HEIC؛ اختر صورة أخرى بصيغة JPG أو PNG');
+    }
+  }
+
+  const source = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('تعذر قراءة الصورة، اختر صورة بصيغة JPG أو PNG'));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error('تعذر فتح الصورة، اختر صورة بصيغة JPG أو PNG'));
-      image.onload = () => {
-        if (!image.naturalWidth || !image.naturalHeight) {
-          reject(new Error('الصورة غير صالحة، اختر صورة أخرى'));
-          return;
-        }
-        const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        const photo = canvas.toDataURL('image/jpeg', 0.86);
-        if (!hasUsableImageSource(photo)) reject(new Error('تعذر تجهيز الصورة، اختر صورة أخرى'));
-        else resolve(photo);
-      };
-      image.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(sourceFile);
   });
+
+  const image = new Image();
+  await new Promise((resolve, reject) => {
+    image.onerror = () => reject(new Error('تعذر فتح الصورة، اختر صورة بصيغة JPG أو PNG'));
+    image.onload = resolve;
+    image.src = source;
+  });
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('الصورة غير صالحة، اختر صورة أخرى');
+  const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('تعذر تجهيز الصورة، اختر صورة أخرى');
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const photo = canvas.toDataURL('image/jpeg', 0.86);
+  if (!hasUsableImageSource(photo)) throw new Error('تعذر تجهيز الصورة، اختر صورة أخرى');
+  return photo;
 }
 
 document.addEventListener('error', (event) => {
@@ -763,7 +775,7 @@ $('#openWithdrawal').onclick = window.createWithdrawalDestination;
 $('#employeesMonth').onchange = loadEmployees;
 $('#openEmployee').onclick = () => {
   const storeOptions = (dashboardData?.stores || []).map(store => `<label><input type="checkbox" name="storeIds" value="${store.id}"> ${escapeHtml(store.name)}</label>`).join('');
-  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات دخول العامل مخصصة له، وكلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
+  openModal('عامل جديد', `<form id="employeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="employeePhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ع</div></div><div class="form-grid"><label class="field">اسم العامل<input name="name" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" required></label><label class="field">اسم المستخدم<input name="username" required autocomplete="username"></label><label class="field">كلمة المرور<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required autocomplete="new-password"></label><label class="field full">صورة العامل<input id="employeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" required></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><p class="muted">بيانات دخول العامل مخصصة له، وكلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ العامل</button></div></form>`);
   $('#employeePhotoFile').onchange = async event => {
     const file = event.target.files[0];
     if (!file) return;
@@ -807,7 +819,7 @@ window.editEmployee = async (employeeId) => {
       ? `<div class="avatar employee-photo-fallback hidden" style="width:72px;height:72px">${employeeInitial}</div><img id="editEmployeePhotoImg" class="employee-profile-photo" src="${escapeHtml(employee.photo)}" alt="صورة العامل" style="width:72px;height:72px;border-radius:50%;object-fit:cover;transform:scale(${zoom})">`
       : `<div class="avatar" style="width:72px;height:72px">${employeeInitial}</div>`;
     const missingPhotoNote = hasUsableImageSource(employee.photo) ? '' : '<p class="muted" style="text-align:center;margin:0 0 12px">لا توجد صورة محفوظة؛ اختر صورة جديدة</p>';
-    openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${employeePhotoPreview}</div></div>${missingPhotoNote}<div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    openModal('تعديل العامل', `<form id="editEmployeeForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editEmployeePhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${employeePhotoPreview}</div></div>${missingPhotoNote}<div class="form-grid"><label class="field">اسم العامل<input name="name" value="${escapeHtml(employee.name)}" required></label><label class="field">الراتب الشهري<input name="salary" type="number" min="0" step="0.01" value="${employee.salary}" required></label><label class="field full">تغيير الصورة<input id="editEmployeePhotoFile" name="photoFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label><label class="field full">تكبير الصورة داخل الإطار<input name="photoZoom" type="range" min="1" max="2.5" step="0.05" value="${zoom}"></label><label class="field full">الفروع التي يعمل بها<div style="display:grid;gap:8px;margin-top:8px">${storeOptions}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     const form = $('#editEmployeeForm');
     const zoomInput = form.elements.photoZoom;
     zoomInput.oninput = () => { const image = $('#editEmployeePhotoImg'); if (image) image.style.transform = `scale(${zoomInput.value})`; };

@@ -39,6 +39,7 @@ function migrateNovemberPayroll2026(data) {
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser());
+app.use('/vendor/heic2any', express.static(path.join(process.cwd(), 'node_modules', 'heic2any', 'dist')));
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 const loginLimiter = rateLimit({
