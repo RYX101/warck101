@@ -16,6 +16,26 @@ if (!JWT_SECRET) throw new Error('JWT_SECRET مطلوب في بيئة الإنت
 const DATA_FILE = path.join(process.cwd(), 'data', 'database.json');
 const EMPLOYEE_PHOTO_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i;
 
+function migrateNovemberPayroll2026(data) {
+  if (data.payrollDeliveriesMonthFix202612V1) return false;
+  // These December entries represent November wages; their payment dates remain unchanged.
+  const deliveries = Array.isArray(data.payrollDeliveries) ? data.payrollDeliveries : [];
+  const movedDeliveries = new Map();
+  for (const delivery of deliveries) {
+    if (delivery.month !== '2026-12') continue;
+    delivery.month = '2026-11';
+    movedDeliveries.set(delivery.id, delivery);
+  }
+  for (const transaction of (Array.isArray(data.safeTransactions) ? data.safeTransactions : [])) {
+    const delivery = movedDeliveries.get(transaction.payrollDeliveryId);
+    if (!delivery) continue;
+    const name = delivery.employeeName || transaction.recipient || '';
+    transaction.note = `راتب ${name} - ${delivery.month}${delivery.note ? ` - ${delivery.note}` : ''}`;
+  }
+  data.payrollDeliveriesMonthFix202612V1 = true;
+  return true;
+}
+
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser());
@@ -72,6 +92,7 @@ function ensureData() {
       }
     }
     changed = changed || employeesMissing || deductionsMissing || payrollMissing;
+    changed = migrateNovemberPayroll2026(data) || changed;
     if (Array.isArray(data.stores)) {
       for (const store of data.stores) {
         if (!store.shiftType) {
@@ -122,6 +143,7 @@ async function initDatabaseStorage() {
       data.safeBalanceReconciliationNote = 'تم ضبط رصيد الصندوق إلى ١٠٨٠ بطلب المستخدم';
       dataChanged = true;
     }
+    dataChanged = migrateNovemberPayroll2026(data) || dataChanged;
     if (dataChanged) {
       await pgPool.query('UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', ['main', JSON.stringify(data)]);
     }
