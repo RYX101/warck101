@@ -98,7 +98,6 @@
 .employee-summary-person{flex-direction:column;gap:4px;text-align:center}
 .employee-summary-person strong{font-size:15px}
 .employee-summary-branches{max-width:220px;color:var(--muted);font-size:11px;line-height:1.4}
-.employee-summary-schedule{color:var(--blue);font-size:11px;line-height:1.4}
 .employee-profile-toggle{display:flex;align-items:center;gap:8px;color:var(--blue);font-size:12px;font-weight:700;white-space:nowrap}
 .employee-profile-toggle span:last-child{display:none}
 .employee-card[open] .employee-profile-toggle span:first-child{display:none}
