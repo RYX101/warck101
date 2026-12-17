@@ -117,3 +117,11 @@
 .worker-person-card strong{font-size:19px}
 .worker-person-card p{margin:0;font-size:14px}
 @media(max-width:600px){.worker-person-card{padding:13px}.worker-person-card img,.worker-person-card .avatar{width:82px;height:82px}}
+.attendance-photo-button{display:inline-flex;padding:0;border:0;border-radius:8px;background:transparent;cursor:zoom-in}
+.attendance-photo-button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.attendance-photo-viewer{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(5,12,20,.9)}
+.attendance-photo-content{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px;max-width:min(96vw,1000px);max-height:96vh;margin:0;padding:14px;border:1px solid rgba(255,255,255,.18);border-radius:14px;background:#101820}
+.attendance-photo-content img{display:block;max-width:100%;max-height:78vh;object-fit:contain;border-radius:8px}
+.attendance-photo-content figcaption{width:100%;color:#fff;text-align:center;font-size:15px;font-weight:700;line-height:1.6}
+.attendance-photo-close{position:absolute;top:20px;right:20px;z-index:1;width:40px;height:40px;border:1px solid rgba(255,255,255,.55);border-radius:50%;background:rgba(10,18,28,.8);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+@media(max-width:600px){.attendance-photo-viewer{padding:10px}.attendance-photo-content{width:100%;padding:10px}.attendance-photo-content img{max-height:76vh}.attendance-photo-content figcaption{font-size:13px}.attendance-photo-close{top:16px;right:16px}}

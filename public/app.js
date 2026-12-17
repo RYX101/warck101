@@ -405,7 +405,7 @@ async function loadEmployees() {
     const renderAttendanceTable = records => `<div class="employee-table-scroll"><table class="table employee-attendance-table"><thead><tr><th>التاريخ</th><th>المحل</th><th>وقت التحضير</th><th>الصورة</th><th>المغادرة</th></tr></thead><tbody>${records.map(record => {
       const storeName = stores.find(store => store.id === record.storeId)?.name || '—';
       const checkInPhoto = record.checkInPhotoUrl
-        ? `<a href="${record.checkInPhotoUrl}" target="_blank" rel="noopener"><img src="${record.checkInPhotoUrl}" alt="صورة تحضير ${escapeHtml(employee.name)}" loading="lazy" style="width:40px;height:40px;border-radius:7px;object-fit:cover"></a>`
+        ? `<button class="attendance-photo-button" type="button" data-attendance-photo="${escapeHtml(record.checkInPhotoUrl)}" data-attendance-name="${escapeHtml(employee.name)}" data-attendance-date="${escapeHtml(record.date)}" data-attendance-time="${escapeHtml(record.checkInAt || '')}" aria-label="تكبير صورة تحضير ${escapeHtml(employee.name)}"><img src="${escapeHtml(record.checkInPhotoUrl)}" alt="صورة تحضير ${escapeHtml(employee.name)}" loading="lazy" style="width:40px;height:40px;border-radius:7px;object-fit:cover"></button>`
         : '—';
       return `<tr><td>${escapeHtml(record.date)}</td><td>${escapeHtml(storeName)}</td><td>${escapeHtml(formatDateTime(record.checkInAt))}</td><td>${checkInPhoto}</td><td>${escapeHtml(formatDateTime(record.checkOutAt))}</td></tr>`;
     }).join('')}</tbody></table></div>`;
@@ -430,6 +430,40 @@ function openModal(title, body) {
   $('#modalBody').innerHTML = body;
   $('#modal').classList.remove('hidden');
 }
+
+function closeAttendancePhoto() {
+  $('#attendancePhotoViewer').classList.add('hidden');
+  $('#attendancePhotoImage').src = '';
+}
+
+document.addEventListener('click', event => {
+  const photoButton = event.target.closest('.attendance-photo-button');
+  if (photoButton) {
+    const checkInAt = photoButton.dataset.attendanceTime;
+    const dateValue = photoButton.dataset.attendanceDate;
+    const day = dateValue
+      ? new Date(`${dateValue}T12:00:00+03:00`)
+      : new Date(checkInAt);
+    const dateLabel = new Intl.DateTimeFormat('ar-SA', {
+      weekday:'long', year:'numeric', month:'long', day:'numeric', timeZone:'Asia/Riyadh'
+    }).format(day);
+    const timeLabel = checkInAt
+      ? new Intl.DateTimeFormat('ar-SA', { hour:'numeric', minute:'2-digit', timeZone:'Asia/Riyadh' }).format(new Date(checkInAt))
+      : '—';
+    $('#attendancePhotoImage').src = photoButton.dataset.attendancePhoto;
+    $('#attendancePhotoImage').alt = `صورة تحضير ${photoButton.dataset.attendanceName}`;
+    $('#attendancePhotoCaption').textContent = `${dateLabel} — الساعة ${timeLabel}`;
+    $('#attendancePhotoViewer').classList.remove('hidden');
+    $('#closeAttendancePhoto').focus();
+    return;
+  }
+  if (event.target.id === 'attendancePhotoViewer' || event.target.closest('#closeAttendancePhoto')) closeAttendancePhoto();
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('#attendancePhotoViewer').classList.contains('hidden')) closeAttendancePhoto();
+});
+
 $('#closeModal').onclick = () => $('#modal').classList.add('hidden');
 $('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal').classList.add('hidden'); };
 

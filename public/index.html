@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=20261217-attendance-profile-card1">
+  <link rel="stylesheet" href="/styles.css?v=20261217-attendance-photo-viewer1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -70,8 +70,12 @@
     <button id="workerLogoutBtn" class="secondary full" type="button" style="margin-top:12px">تسجيل الخروج</button>
   </div>
 
+  <div id="attendancePhotoViewer" class="attendance-photo-viewer hidden" role="dialog" aria-modal="true" aria-label="صورة التحضير">
+    <figure class="attendance-photo-content"><button id="closeAttendancePhoto" class="attendance-photo-close" type="button" aria-label="إغلاق الصورة">×</button><img id="attendancePhotoImage" alt="صورة التحضير"><figcaption id="attendancePhotoCaption"></figcaption></figure>
+  </div>
+
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261217-attendance-profile-card1"></script>
+  <script src="/app.js?v=20261217-attendance-photo-viewer1"></script>
 </body>
 </html>
