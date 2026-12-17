@@ -156,6 +156,10 @@ function getWithdrawalDestinations(data) {
   return [...new Set([...configured, ...used].map(destination => String(destination || '').trim()).filter(Boolean))];
 }
 function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-'); }
+function validShiftTimes(start, end) {
+  const isTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+  return isTime(start) && isTime(end) && start !== end;
+}
 
 function auth(req, res, next) {
   const token = req.cookies.auth;
@@ -652,17 +656,20 @@ app.post('/api/employees', auth, admin, (req, res) => {
   const data = readData();
   const name = String(req.body.name || '').trim();
   const salary = Number(req.body.salary);
+  const shiftStart = String(req.body.shiftStart || '');
+  const shiftEnd = String(req.body.shiftEnd || '');
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
   if (!name) return res.status(400).json({ error: 'اسم العامل مطلوب' });
   if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
+  if (!validShiftTimes(shiftStart, shiftEnd)) return res.status(400).json({ error: 'حدد بداية ونهاية صحيحتين للدوام' });
   const storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
   if (!storeIds.length || storeIds.some(storeId => !data.stores.some(store => store.id === storeId && store.active))) return res.status(400).json({ error: 'اختر محلًا واحدًا على الأقل لهذا العامل' });
   if (!username || !password) return res.status(400).json({ error: 'اسم دخول العامل وكلمة المرور مطلوبان' });
   if (!/^\d{4}$/.test(password)) return res.status(400).json({ error: 'كلمة مرور العامل يجب أن تتكون من 4 أرقام' });
   if (data.users.some(user => user.username.toLowerCase() === username.toLowerCase())) return res.status(400).json({ error: 'اسم المستخدم موجود مسبقاً' });
   const photo = typeof req.body.photo === 'string' ? req.body.photo : '';
-  const employee = { id: uid('w'), name, salary, storeIds, photo, active: true, createdAt: new Date().toISOString() };
+  const employee = { id: uid('w'), name, salary, shiftStart, shiftEnd, storeIds, photo, active: true, createdAt: new Date().toISOString() };
   const user = { id: uid('u'), name, username, passwordHash: bcrypt.hashSync(password, 12), role: 'worker', active: true, storeIds, employeeId: employee.id };
   employee.userId = user.id;
   data.employees.push(employee);
@@ -676,10 +683,15 @@ app.put('/api/employees/:id', auth, admin, (req, res) => {
   if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
   const name = String(req.body.name || '').trim();
   const salary = Number(req.body.salary);
+  const shiftStart = String(req.body.shiftStart || '');
+  const shiftEnd = String(req.body.shiftEnd || '');
   if (!name) return res.status(400).json({ error: 'اسم العامل مطلوب' });
   if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
+  if (!validShiftTimes(shiftStart, shiftEnd)) return res.status(400).json({ error: 'حدد بداية ونهاية صحيحتين للدوام' });
   employee.name = name;
   employee.salary = salary;
+  employee.shiftStart = shiftStart;
+  employee.shiftEnd = shiftEnd;
   employee.storeIds = Array.isArray(req.body.storeIds) ? req.body.storeIds : [];
   if (typeof req.body.photo === 'string') employee.photo = req.body.photo;
   if (req.body.photoZoom !== undefined) employee.photoZoom = Number(req.body.photoZoom) || 1;
@@ -765,7 +777,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt || null
   } : null;
-  res.json({ employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '' }, stores, attendance: summary });
+  res.json({ employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {
