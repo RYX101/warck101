@@ -67,6 +67,7 @@
 .employee-meta{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;color:var(--muted);font-size:12px}
 .employee-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .employee-actions .primary,.employee-actions .secondary{height:34px;padding:0 10px;font-size:13px}
+.employee-actions .danger-button{height:34px;padding:0 10px;border:1px solid #e8c4c4;border-radius:8px;background:#fff;color:var(--red);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .employee-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .employee-stat{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:#f9fafb}
 .employee-stat span,.employee-section-title span{color:var(--muted);font-size:12px}

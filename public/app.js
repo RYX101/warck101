@@ -480,10 +480,19 @@ async function loadEmployees() {
   $$('#employeesContent .employee-card').forEach((card, index) => {
     const employee = employees[index];
     const meta = card.querySelector('.employee-meta');
+    const actions = card.querySelector('.employee-actions');
     if (!employee || !meta) return;
     const schedule = document.createElement('span');
     schedule.textContent = `الدوام: ${formatShiftHours(employee.shiftStart, employee.shiftEnd)}`;
     meta.append(schedule);
+    if (actions) {
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'danger-button';
+      deleteButton.textContent = 'حذف العامل';
+      deleteButton.onclick = () => window.deleteEmployee(employee.id);
+      actions.append(deleteButton);
+    }
   });
 }
 
@@ -906,6 +915,15 @@ window.openPayrollDelivery = async (employeeId) => {
 };
 
 window.deleteDeduction = async id => { if (!confirm('حذف هذا الخصم؟')) return; try { await api(`/api/employee-deductions/${id}`, {method:'DELETE'}); await loadEmployees(); toast('تم حذف الخصم'); } catch(error){toast(error.message)} };
+window.deleteEmployee = async id => {
+  if (!confirm('حذف العامل؟ سيتم إيقاف حسابه وإخفاؤه من القائمة مع الاحتفاظ بسجلات حضوره ورواتبه.')) return;
+  try {
+    await api(`/api/employees/${id}`, { method:'DELETE' });
+    await loadEmployees();
+    await loadUsers();
+    toast('تم حذف العامل وإيقاف حسابه');
+  } catch (error) { toast(error.message); }
+};
 window.deletePayrollDelivery = async id => { if (!confirm('حذف تسليم الراتب؟ سيتم إرجاع المبلغ للصندوق.')) return; try { await api(`/api/payroll-deliveries/${id}`, {method:'DELETE'}); await loadEmployees(); await loadDashboard(); toast('تم حذف التسليم وإرجاع المبلغ للصندوق'); } catch(error){toast(error.message)} };
 
 $('#openUser').onclick = () => {
