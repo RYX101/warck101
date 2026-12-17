@@ -765,7 +765,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt || null
   } : null;
-  res.json({ employee: { id: linked.employee.id, name: linked.employee.name }, stores, attendance: summary });
+  res.json({ employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=20261217-attendance-camera-card2">
+  <link rel="stylesheet" href="/styles.css?v=20261217-attendance-profile-card1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -53,7 +53,8 @@
   </div>
 
   <div id="workerPortal" class="worker-portal hidden" style="max-width:720px;margin:24px auto;padding:16px">
-    <header class="topbar" style="margin-bottom:16px"><div><p id="workerDate" class="muted"></p><h2>دوام العامل</h2></div><div class="profile"><div class="avatar" id="workerAvatar">ع</div><div><strong id="workerName"></strong><span>حساب عامل</span></div></div></header>
+    <header class="worker-page-head"><p id="workerDate" class="muted"></p><h2>صفحة التحضير</h2></header>
+    <section class="worker-person-card"><img id="workerProfilePhoto" class="hidden" alt="الصورة الشخصية للعامل"><div class="avatar" id="workerAvatar">ع</div><strong id="workerName"></strong><p id="workerAssignedStores" class="muted"></p></section>
     <section class="panel" style="padding:20px">
       <h3>التحضير والمغادرة</h3>
       <p id="workerAttendanceStatus" class="muted">جارٍ تحميل سجل الدوام...</p>
@@ -71,6 +72,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261217-attendance-camera-card2"></script>
+  <script src="/app.js?v=20261217-attendance-profile-card1"></script>
 </body>
 </html>
