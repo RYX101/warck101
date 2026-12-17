@@ -27,6 +27,8 @@ const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currenc
 const formatDateTime = (value) => value ? new Intl.DateTimeFormat('ar-SA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value)) : '—';
 let workerAttendanceStores = [];
 let workerAttendanceSubmitting = false;
+let workerCameraStream = null;
+let workerCapturedPhoto = '';
 
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
@@ -90,25 +92,59 @@ async function initApp(sessionUser = null) {
   await loadDashboard();
 }
 
-function optimizeAttendancePhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = reject;
-      image.onload = () => {
-        const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(image.naturalWidth * scale);
-        canvas.height = Math.round(image.naturalHeight * scale);
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
-      };
-      image.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
+function stopWorkerCamera() {
+  if (workerCameraStream) workerCameraStream.getTracks().forEach(track => track.stop());
+  workerCameraStream = null;
+  const video = $('#workerCamera');
+  if (video) {
+    video.pause();
+    video.srcObject = null;
+    video.classList.add('hidden');
+  }
+  $('#workerCapturePhoto')?.classList.add('hidden');
+  $('#workerCancelCamera')?.classList.add('hidden');
+}
+
+async function startWorkerCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('هذا المتصفح لا يدعم التصوير المباشر. افتح الموقع بمتصفح حديث وآمن.');
+    return;
+  }
+  try {
+    stopWorkerCamera();
+    workerCameraStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'user' }, width:{ ideal:1280 }, height:{ ideal:1280 } }, audio:false });
+    const video = $('#workerCamera');
+    video.srcObject = workerCameraStream;
+    await video.play();
+    video.classList.remove('hidden');
+    $('#workerStartCamera').classList.add('hidden');
+    $('#workerCapturePhoto').classList.remove('hidden');
+    $('#workerCancelCamera').classList.remove('hidden');
+  } catch (error) {
+    stopWorkerCamera();
+    $('#workerStartCamera').classList.remove('hidden');
+    toast(error.name === 'NotAllowedError' ? 'اسمح للموقع باستخدام الكاميرا لتسجيل التحضير.' : 'تعذر تشغيل الكاميرا. تحقق من إعدادات الجهاز وحاول مجددًا.');
+  }
+}
+
+function captureWorkerAttendancePhoto() {
+  const video = $('#workerCamera');
+  if (!video.videoWidth || !video.videoHeight) {
+    toast('انتظر حتى تظهر صورة الكاميرا ثم التقط الصورة.');
+    return;
+  }
+  const scale = Math.min(1, 1400 / Math.max(video.videoWidth, video.videoHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  workerCapturedPhoto = canvas.toDataURL('image/jpeg', 0.82);
+  $('#workerPhotoPreview').src = workerCapturedPhoto;
+  $('#workerPhotoPreview').classList.remove('hidden');
+  $('#workerRetakePhoto').classList.remove('hidden');
+  $('#workerStartCamera').classList.add('hidden');
+  $('#workerCheckIn').disabled = false;
+  stopWorkerCamera();
 }
 
 async function loadWorkerPortal() {
@@ -118,11 +154,16 @@ async function loadWorkerPortal() {
   $('#workerAvatar').textContent = state.employee.name.slice(0, 1);
   $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
   $('#workerAttendanceStore').innerHTML = workerAttendanceStores.map(store => `<option value="${escapeHtml(store.id)}">${escapeHtml(store.name)}</option>`).join('');
+  workerCapturedPhoto = '';
+  stopWorkerCamera();
+  $('#workerPhotoPreview').classList.add('hidden');
+  $('#workerRetakePhoto').classList.add('hidden');
+  $('#workerStartCamera').classList.remove('hidden');
+  $('#workerCheckIn').textContent = 'تسجيل التحضير';
 
   const attendance = state.attendance;
   const checkInForm = $('#workerCheckInForm');
   const checkOutButton = $('#workerCheckOut');
-  const photoInput = $('#workerAttendancePhoto');
   const submitButton = $('#workerCheckIn');
   if (attendance?.checkInAt) {
     $('#workerAttendanceStatus').textContent = `تم التحضير ${formatDateTime(attendance.checkInAt)}${attendance.checkOutAt ? `، والمغادرة ${formatDateTime(attendance.checkOutAt)}` : ''}`;
@@ -130,34 +171,47 @@ async function loadWorkerPortal() {
     checkOutButton.classList.toggle('hidden', Boolean(attendance.checkOutAt));
     checkOutButton.disabled = false;
   } else if (workerAttendanceStores.length) {
-    $('#workerAttendanceStatus').textContent = 'اختر المحل والتقط صورة لتسجيل التحضير.';
+    $('#workerAttendanceStatus').textContent = 'اختر المحل وشغّل الكاميرا لالتقاط صورة جديدة؛ لا يمكن اختيار صورة محفوظة.';
     checkInForm.classList.remove('hidden');
     checkOutButton.classList.add('hidden');
-    submitButton.disabled = !photoInput.files.length;
+    submitButton.disabled = true;
+    $('#workerStartCamera').classList.remove('hidden');
   } else {
     $('#workerAttendanceStatus').textContent = 'لا يوجد محل مرتبط بحسابك. تواصل مع المدير.';
     checkInForm.classList.add('hidden');
     checkOutButton.classList.add('hidden');
   }
 
-  photoInput.onchange = () => {
-    const file = photoInput.files[0];
-    submitButton.disabled = !file;
-    if (!file) return;
-    $('#workerPhotoPreview').src = URL.createObjectURL(file);
-    $('#workerPhotoPreview').classList.remove('hidden');
+  $('#workerStartCamera').onclick = startWorkerCamera;
+  $('#workerCapturePhoto').onclick = captureWorkerAttendancePhoto;
+  $('#workerCancelCamera').onclick = () => {
+    stopWorkerCamera();
+    $('#workerStartCamera').classList.remove('hidden');
+  };
+  $('#workerRetakePhoto').onclick = () => {
+    workerCapturedPhoto = '';
+    $('#workerPhotoPreview').classList.add('hidden');
+    $('#workerRetakePhoto').classList.add('hidden');
+    submitButton.disabled = true;
+    startWorkerCamera();
+  };
+  $('#workerAttendanceStore').onchange = () => {
+    workerCapturedPhoto = '';
+    stopWorkerCamera();
+    $('#workerPhotoPreview').classList.add('hidden');
+    $('#workerRetakePhoto').classList.add('hidden');
+    $('#workerStartCamera').classList.remove('hidden');
+    submitButton.disabled = true;
   };
   checkInForm.onsubmit = async event => {
     event.preventDefault();
     if (workerAttendanceSubmitting) return;
-    const file = photoInput.files[0];
-    if (!file) { toast('التقط صورة للتحضير أولاً'); return; }
+    if (!workerCapturedPhoto) { toast('شغّل الكاميرا والتقط صورة جديدة للتحضير أولاً.'); return; }
     workerAttendanceSubmitting = true;
     submitButton.disabled = true;
     submitButton.textContent = 'جارٍ تسجيل التحضير...';
     try {
-      const photo = await optimizeAttendancePhoto(file);
-      await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:$('#workerAttendanceStore').value, photo }) });
+      await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:$('#workerAttendanceStore').value, photo:workerCapturedPhoto }) });
       await loadWorkerPortal();
     } catch (error) {
       toast(error.message);
@@ -349,7 +403,7 @@ async function loadEmployees() {
     const attendanceContent = employeeAttendance.length
       ? `${renderAttendanceTable(recentAttendance)}${olderAttendance.length ? `<details class="employee-fold employee-older-attendance"><summary>عرض بقية السجل (${olderAttendance.length})</summary>${renderAttendanceTable(olderAttendance)}</details>` : ''}`
       : '<p class="employee-empty-note">لا يوجد حضور مسجل لهذا الشهر</p>';
-    return `<article class="employee-card"><details class="employee-profile-details"><summary class="employee-profile-summary"><span class="employee-summary-person">${photo}<strong>${escapeHtml(employee.name)}</strong></span><span class="employee-profile-toggle"><span>بيانات العامل والراتب</span><span>إخفاء البيانات</span></span></summary><div class="employee-profile-content"><div class="employee-card-head"><div class="employee-meta"><span>الراتب الأساسي: ${money(employee.salary)}</span><span>الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span><span>اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</span></div><div class="employee-actions"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="editEmployeeLogin('${employee.id}')">بيانات الدخول</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="employee-stats"><div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div><div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div><div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div></div></div></details><section class="employee-attendance"><div class="employee-section-title"><strong>التحضير والمغادرة</strong><span>${escapeHtml(month)} · ${employeeAttendance.length} سجل</span></div>${attendanceContent}</section><div class="employee-folds"><details class="employee-fold"><summary>الخصومات <span>${details.deductions.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div></details><details class="employee-fold"><summary>تسليمات الراتب <span>${details.deliveries.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></details></div></article>`;
+    return `<details class="employee-card"><summary class="employee-card-summary"><span class="employee-summary-person">${photo}<strong>${escapeHtml(employee.name)}</strong></span><span class="employee-profile-toggle"><span>فتح بطاقة العامل</span><span>إغلاق البطاقة</span></span></summary><div class="employee-card-content"><div class="employee-card-head"><div class="employee-meta"><span>الراتب الأساسي: ${money(employee.salary)}</span><span>الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span><span>اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</span></div><div class="employee-actions"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="editEmployeeLogin('${employee.id}')">بيانات الدخول</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="employee-stats"><div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div><div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div><div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div></div><section class="employee-attendance"><div class="employee-section-title"><strong>التحضير والمغادرة</strong><span>${escapeHtml(month)} · ${employeeAttendance.length} سجل</span></div>${attendanceContent}</section><div class="employee-folds"><details class="employee-fold"><summary>الخصومات <span>${details.deductions.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div></details><details class="employee-fold"><summary>تسليمات الراتب <span>${details.deliveries.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></details></div></div></details>`;
   }));
   $('#employeesContent').innerHTML = sections.join('') || '<div class="panel empty">لا يوجد عمال مسجلون</div>';
 }
@@ -705,7 +759,7 @@ $('#openUser').onclick = () => {
   openModal('مستخدم جديد', `<form id="userForm"><div class="form-grid"><label class="field">الاسم الكامل<input name="name" required></label><label class="field">اسم المستخدم<input name="username" required></label><label class="field">كلمة المرور (4 أرقام)<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" required></label><label class="field">الدور<select name="role"><option value="collector">عامل تحصيل</option><option value="admin">مدير</option></select></label><label class="field full">المحلات المصرح بها<div style="display:grid;gap:8px;margin-top:8px">${options}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">إنشاء المستخدم</button></div></form>`);
 };
 
-const logoutCurrentSession = async () => { try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
+const logoutCurrentSession = async () => { stopWorkerCamera(); try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
 $('#logoutBtn').onclick = logoutCurrentSession;
 $('#workerLogoutBtn').onclick = logoutCurrentSession;
 const logoutBtnMobile = $('#logoutBtnMobile');

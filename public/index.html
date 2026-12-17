@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=20261217-employee-card2">
+  <link rel="stylesheet" href="/styles.css?v=20261217-attendance-camera-card2">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -60,9 +60,8 @@
       <form id="workerCheckInForm" class="hidden">
         <div class="form-grid">
           <label class="field">المحل<select id="workerAttendanceStore" name="storeId" required></select></label>
-          <label class="field full">صورة التحضير<input id="workerAttendancePhoto" type="file" accept="image/*" capture="user" required></label>
+          <div class="field full worker-camera-field"><span>صورة التحضير — تصوير مباشر بالكاميرا</span><video id="workerCamera" class="hidden" autoplay playsinline muted></video><img id="workerPhotoPreview" class="hidden" alt="الصورة الملتقطة للتحضير"><div class="worker-camera-actions"><button id="workerStartCamera" class="secondary" type="button">تشغيل الكاميرا</button><button id="workerCapturePhoto" class="primary hidden" type="button">التقاط صورة</button><button id="workerCancelCamera" class="secondary hidden" type="button">إيقاف الكاميرا</button><button id="workerRetakePhoto" class="secondary hidden" type="button">إعادة التصوير</button></div></div>
         </div>
-        <img id="workerPhotoPreview" class="hidden" alt="معاينة صورة التحضير" style="display:block;width:120px;height:120px;object-fit:cover;border-radius:50%;margin:12px auto">
         <button id="workerCheckIn" class="primary full" type="submit" disabled>تسجيل التحضير</button>
       </form>
       <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
@@ -72,6 +71,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261217-password4-card3"></script>
+  <script src="/app.js?v=20261217-attendance-camera-card2"></script>
 </body>
 </html>
