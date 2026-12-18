@@ -928,16 +928,22 @@ app.post('/api/employees/:id/payroll-deliveries', auth, admin, (req, res) => {
   if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
   const month = String(req.body.month || today().slice(0, 7));
   const amount = Number(req.body.amount);
+  const paymentMethod = String(req.body.paymentMethod || 'cash');
+  if (!['cash', 'transfer'].includes(paymentMethod)) return res.status(400).json({ error: 'اختر طريقة تسليم صحيحة' });
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
   const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
   const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
   const remaining = Number(employee.salary) - deductions - paid;
   if (amount > remaining) return res.status(400).json({ error: `المبلغ أكبر من الراتب المتبقي (${remaining} ر.س)` });
-  const safeCash = getSafeCash(data);
-  if (amount > safeCash) return res.status(400).json({ error: `رصيد الصندوق غير كافٍ (${safeCash} ر.س)` });
-  const delivery = { id: uid('p'), employeeId: employee.id, employeeName: employee.name, month, amount, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
+  if (paymentMethod === 'cash') {
+    const safeCash = getSafeCash(data);
+    if (amount > safeCash) return res.status(400).json({ error: `رصيد الصندوق غير كافٍ (${safeCash} ر.س)` });
+  }
+  const delivery = { id: uid('p'), employeeId: employee.id, employeeName: employee.name, month, amount, paymentMethod, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
   data.payrollDeliveries.push(delivery);
-  data.safeTransactions.push({ id: uid('t'), type: 'withdrawal', amount, storeId: null, date: delivery.date, destination: 'رواتب العمال', note: `راتب ${employee.name} - ${month}${delivery.note ? ` - ${delivery.note}` : ''}`, recipient: employee.name, employeeId: employee.id, payrollDeliveryId: delivery.id, userId: req.user.id, createdAt: new Date().toISOString() });
+  if (paymentMethod === 'cash') {
+    data.safeTransactions.push({ id: uid('t'), type: 'withdrawal', amount, storeId: null, date: delivery.date, destination: 'رواتب العمال', note: `راتب ${employee.name} - ${month}${delivery.note ? ` - ${delivery.note}` : ''}`, recipient: employee.name, employeeId: employee.id, payrollDeliveryId: delivery.id, userId: req.user.id, createdAt: new Date().toISOString() });
+  }
   writeData(data); res.status(201).json(delivery);
 });
 
