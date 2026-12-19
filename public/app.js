@@ -56,6 +56,24 @@ let workerAttendanceStores = [];
 let workerAttendanceSubmitting = false;
 let workerCameraStream = null;
 let workerCapturedPhoto = '';
+let heic2anyLoading = null;
+
+function loadHeic2any() {
+  if (typeof window.heic2any === 'function') return Promise.resolve();
+  if (!heic2anyLoading) {
+    heic2anyLoading = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/heic2any/heic2any.min.js?v=0.0.4';
+      script.onload = resolve;
+      script.onerror = () => {
+        heic2anyLoading = null;
+        reject(new Error('تعذر تحميل محول صور HEIC'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return heic2anyLoading;
+}
 
 async function api(url, options = {}) {
   if (String(options.method || 'GET').toUpperCase() !== 'GET') viewRefreshTimes.clear();
@@ -105,6 +123,7 @@ function decodePhotoSource(source) {
 }
 
 async function convertHeicPhoto(file) {
+  await loadHeic2any();
   if (typeof window.heic2any !== 'function') throw new Error('تعذر تشغيل تحويل HEIC؛ حدّث الصفحة ثم أعد المحاولة');
   let converted = await window.heic2any({ blob: file, toType: 'image/jpeg', quality: 0.86 });
   if (Array.isArray(converted)) converted = converted[0];
