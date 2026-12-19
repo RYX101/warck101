@@ -4,6 +4,32 @@ let me = null;
 let dashboardData = null;
 let privacyMode = false;
 let collectionSubmitting = false;
+const viewRefreshTimes = new Map();
+const pendingViewRefreshes = new Map();
+const VIEW_FRESH_MS = 20_000;
+let reportFiltersInitialized = false;
+let reportRequestVersion = 0;
+
+function markViewFresh(name) {
+  viewRefreshTimes.set(name, Date.now());
+}
+
+function refreshViewIfNeeded(name, loader) {
+  if (pendingViewRefreshes.has(name)) return pendingViewRefreshes.get(name);
+  if (Date.now() - (viewRefreshTimes.get(name) || 0) < VIEW_FRESH_MS) return Promise.resolve();
+  const hasExistingContent = viewRefreshTimes.has(name);
+  if (!hasExistingContent) {
+    const targets = { stores:'storesTable', safe:'safeContent', reports:'reportContent', employees:'employeesContent', users:'usersTable' };
+    const target = targets[name] ? $(`#${targets[name]}`) : null;
+    if (target && !target.innerHTML.trim()) target.innerHTML = `<div class="panel empty">${name === 'reports' ? 'جارٍ تحميل التقارير...' : 'جارٍ تحميل البيانات...'}</div>`;
+  }
+  const request = Promise.resolve().then(loader)
+    .then(() => markViewFresh(name))
+    .catch(error => { if (!hasExistingContent) toast(error.message); })
+    .finally(() => pendingViewRefreshes.delete(name));
+  pendingViewRefreshes.set(name, request);
+  return request;
+}
 
 function applyPrivacy() {
   const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal')];
@@ -32,6 +58,7 @@ let workerCameraStream = null;
 let workerCapturedPhoto = '';
 
 async function api(url, options = {}) {
+  if (String(options.method || 'GET').toUpperCase() !== 'GET') viewRefreshTimes.clear();
   const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || 'حدث خطأ غير متوقع');
@@ -364,6 +391,7 @@ async function loadDashboard(date = businessDate) {
     </article>`).join('');
   $('#storeCards').innerHTML = cards || '<div class="panel empty">لا توجد محلات متاحة لك</div>';
   applyPrivacy();
+  markViewFresh('dashboard');
 }
 
 $$('.nav-item').forEach((button) => button.onclick = () => switchView(button.dataset.view));
@@ -372,21 +400,26 @@ function switchView(name) {
   $$('.view').forEach((view) => view.classList.remove('active'));
   $(`#${name}View`).classList.add('active');
   $('#viewTitle').textContent = { dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
-  if (name === 'stores') loadStores();
-  if (name === 'safe') loadSafe();
-  if (name === 'reports') { populateReportFilters().then(loadReport); }
-  if (name === 'users') loadUsers();
-  if (name === 'employees') loadEmployees();
+  const loaders = {
+    dashboard: () => loadDashboard(),
+    stores: () => loadStores(true),
+    safe: loadSafe,
+    reports: async () => { await populateReportFilters(); await loadReport(); },
+    users: loadUsers,
+    employees: loadEmployees
+  };
+  if (loaders[name]) refreshViewIfNeeded(name, loaders[name]);
 }
 
-async function loadStores() {
-  if (!dashboardData) await loadDashboard();
+async function loadStores(refresh = false) {
+  if (refresh || !dashboardData) await loadDashboard();
   $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="editStore('${store.id}')">تعديل</button> <button class="secondary" onclick="deleteStore('${store.id}','${escapeHtml(store.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  markViewFresh('stores');
 }
 
 async function loadSafe() {
-  const data = await api(`/api/dashboard?date=${businessDate}`);
-  const [transactions, destinations] = await Promise.all([
+  const [data, transactions, destinations] = await Promise.all([
+    api(`/api/dashboard?date=${businessDate}`),
     api('/api/safe/transactions'),
     me?.role === 'admin' ? api('/api/safe/destinations') : Promise.resolve([])
   ]);
@@ -410,24 +443,35 @@ async function loadSafe() {
   $$('#safeContent [data-withdrawal-destination]').forEach(button => {
     button.onclick = () => window.openWithdrawal(button.dataset.withdrawalDestination);
   });
+  markViewFresh('safe');
 }
 
 async function populateReportFilters() {
   const stores = dashboardData?.stores || await api('/api/stores');
+  const selectedStore = $('#reportStore').value;
   $('#reportStore').innerHTML = '<option value="">كل المحلات</option>' + stores.map(store => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
-  $('#reportDate').value = businessDate;
-  $('#reportMonth').value = today.slice(0, 7);
-  $('#reportStore').onchange = loadReport;
-  $('#reportDate').onchange = loadReport;
-  $('#reportMonth').onchange = loadReport;
+  if (stores.some(store => store.id === selectedStore)) $('#reportStore').value = selectedStore;
+  if (!reportFiltersInitialized) {
+    if (!$('#reportDate').value) $('#reportDate').value = businessDate;
+    if (!$('#reportMonth').value) $('#reportMonth').value = today.slice(0, 7);
+    $('#reportStore').onchange = loadReport;
+    $('#reportDate').onchange = loadReport;
+    $('#reportMonth').onchange = loadReport;
+    reportFiltersInitialized = true;
+  }
 }
 
 async function loadReport() {
   if (!$('#reportMonth').value) await populateReportFilters();
+  const requestVersion = ++reportRequestVersion;
   const month = $('#reportMonth').value || today.slice(0, 7);
   const date = $('#reportDate').value || businessDate;
   const storeId = $('#reportStore').value || '';
-  const daily = await api(`/api/reports/daily?date=${encodeURIComponent(date)}`);
+  const [daily, data] = await Promise.all([
+    api(`/api/reports/daily?date=${encodeURIComponent(date)}`),
+    api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`)
+  ]);
+  if (requestVersion !== reportRequestVersion) return;
   const filteredDaily = daily.report.filter(row => !storeId || row.store.id === storeId);
   const dailySections = filteredDaily.map(row => {
     const firstShift = row.collections.find(collection => collection.shift === 'الشفت الأول' || collection.shift === 'مفتوح') || {};
@@ -440,16 +484,14 @@ async function loadReport() {
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="resetStoreDay('${row.store.id}', '${date}')">تصفير اليوم</button>` : '';
     return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button>${resetButton}</div></div>`;
   }).join('');
-  const data = await api(`/api/reports/monthly?month=${encodeURIComponent(month)}&storeId=${encodeURIComponent(storeId)}`);
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="chooseStoreDayToReset('${section.store.id}', '${month}')">تصفير اليوم</button>` : '';
     return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
-  const collections = await api('/api/collections');
-  const storeIds = storeId ? [storeId] : (dashboardData?.stores || []).map(store => store.id);
-  window.monthlyPdfData = { month, report: data.report, collections: collections.filter(collection => collection.date.startsWith(month) && storeIds.includes(collection.storeId)) };
+  window.monthlyPdfData = { month, report: data.report, collections: data.collections || [] };
   $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}`;
+  markViewFresh('reports');
 }
 
 window.downloadMonthlyPdf = (storeId = '') => {
@@ -529,12 +571,14 @@ async function loadEmployees() {
       actions.append(deleteButton);
     }
   });
+  markViewFresh('employees');
 }
 
 async function loadUsers() {
   if (me.role !== 'admin') return;
-  const data = await api('/api/dashboard?date=' + today);
-  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${(data.users || []).map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : user.role === 'worker' ? 'عامل دوام' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  const users = await api('/api/users');
+  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : user.role === 'worker' ? 'عامل دوام' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  markViewFresh('users');
 }
 
 function openModal(title, body) {

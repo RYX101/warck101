@@ -961,6 +961,8 @@ app.get('/api/reports/monthly', auth, (req, res) => {
   const month = String(req.query.month || today().slice(0, 7));
   const storeId = String(req.query.storeId || '');
   const stores = data.stores.filter(s => s.active && canUseStore(req, s.id) && (!storeId || s.id === storeId));
+  const storeIds = new Set(stores.map(store => store.id));
+  const collections = data.collections.filter(collection => storeIds.has(collection.storeId) && String(collection.date).startsWith(month));
   const report = stores.map(store => {
     const dateSet = new Set();
     data.collections.filter(c => c.storeId === store.id && c.date.startsWith(month)).forEach(c => dateSet.add(c.date));
@@ -987,7 +989,7 @@ app.get('/api/reports/monthly', auth, (req, res) => {
     const totals = rows.reduce((sum, row) => ({ cash1: sum.cash1 + row.cash1, network1: sum.network1 + row.network1, cash2: sum.cash2 + row.cash2, network2: sum.network2 + row.network2, expense: sum.expense + row.expense }), { cash1: 0, network1: 0, cash2: 0, network2: 0, expense: 0 });
     return { store, rows, totals };
   });
-  res.json({ month, report });
+  res.json({ month, report, collections });
 });
 
 ensureData();
