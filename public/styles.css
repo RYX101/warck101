@@ -126,3 +126,8 @@
 .attendance-photo-content figcaption{width:100%;color:#fff;text-align:center;font-size:15px;font-weight:700;line-height:1.6}
 .attendance-photo-close{position:absolute;top:20px;right:20px;z-index:1;width:40px;height:40px;border:1px solid rgba(255,255,255,.55);border-radius:50%;background:rgba(10,18,28,.8);color:#fff;font-size:28px;line-height:1;cursor:pointer}
 @media(max-width:600px){.attendance-photo-viewer{padding:10px}.attendance-photo-content{width:100%;padding:10px}.attendance-photo-content img{max-height:76vh}.attendance-photo-content figcaption{font-size:13px}.attendance-photo-close{top:16px;right:16px}}
+.report-store-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.report-table-scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.report-table-actions{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}
+.report-table-actions button{min-height:46px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media(max-width:600px){.report-table-actions{display:grid;grid-template-columns:1fr;padding:10px;gap:8px}.report-table-actions button{width:100%;min-height:50px;font-size:16px}.report-store-heading{padding:12px}}
