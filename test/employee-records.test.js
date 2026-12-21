@@ -36,3 +36,15 @@ test('monthly salary excludes previous balances and payments',()=>{
  data.employeeDeductions.push({employeeId:'e',month:'2026-12',amount:100});
  assert.equal(payroll(data,emp,'2026-12').remaining,1000);
 });
+
+test('one-time salary additions are scoped to the employee and month',()=>{
+ const employee={id:'e',salary:2100};
+ const data={employeeDeductions:[],payrollDeliveries:[{employeeId:'e',month:'2026-12',amount:250}],
+   payrollExtras:{'2026-12':[{employeeId:'e',amount:950}]}};
+ const dec=payroll(data,employee,'2026-12');
+ assert.equal(dec.salary,3050);
+ assert.equal(dec.remaining,2800);
+ assert.equal(payroll(data,employee,'2027-01').salary,2100);
+ assert.equal(payroll(data,{...employee,id:'other'},'2026-12').salary,2100);
+ assert.equal(employee.salary,2100);
+});

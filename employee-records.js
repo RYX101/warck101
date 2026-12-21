@@ -41,7 +41,9 @@ export function payroll(data, employee, month) {
   const deductionsTotal = total(deductions);
   const paid = total(deliveries);
   const rate = Object.keys(employee.salaryHistory || {}).filter(key => key <= month).sort().at(-1);
-  const salary = Number(employee.salaryHistory?.[rate] ?? employee.initialSalary ?? employee.salary);
+  const baseSalary = Number(employee.salaryHistory?.[rate] ?? employee.initialSalary ?? employee.salary);
+  const extra = data.payrollExtras?.[month]?.find(row => row.employeeId === employee.id)?.amount ?? 0;
+  const salary = Math.round((baseSalary + extra) * 100) / 100;
   const net = Math.round((salary - deductionsTotal) * 100) / 100;
   return { month, salary, deductionsTotal, net, paid, remaining: Math.max(0, Math.round((net - paid) * 100) / 100),
     deductions: deductions.map(({date,amount,description}) => ({date,amount,description})),
