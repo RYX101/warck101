@@ -233,3 +233,22 @@ body{font-family:Tahoma,Arial,sans-serif;color:#152033}
   .supply-line output{min-width:0}
   .supply-balance summary{font-size:13px;padding:16px 12px}
 }
+
+#employeesContent .employee-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:18px}
+.staff-heading{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+.staff-heading small{display:block;color:var(--muted);margin-top:5px}
+.staff-settings[open],.staff-controls,.employee-card>section{grid-column:1/-1;min-width:0}
+.staff-settings .employee-meta,.staff-settings .employee-actions{padding:0 10px 10px}
+.staff-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:#f3f6f9;padding:5px;border-radius:16px}
+.staff-controls button{border:0;background:transparent;color:#35425c;min-height:44px;border-radius:12px;cursor:pointer;font:700 14px Tahoma,Arial}
+.staff-controls button:hover{background:#e4f4e4}
+.staff-controls button[aria-expanded=true]{background:linear-gradient(135deg,#329838,#21742f);color:white}
+.employee-card .employee-stats{margin:0 0 12px}
+.employee-card .employee-stat{flex-wrap:wrap;overflow-wrap:anywhere}
+.employee-section-title .primary{flex-shrink:0}
+@media(max-width:600px){
+  #employeesContent .employee-card{padding:12px;gap:10px;border-radius:20px}
+  .staff-settings summary{padding:10px 7px;font-size:12px}
+  .staff-controls button{font-size:13px;padding:0 2px}
+  .staff-settings .danger-button{grid-column:1/-1}
+}

@@ -572,26 +572,65 @@ async function loadEmployees() {
     const attendanceContent = employeeAttendance.length
       ? `${renderAttendanceTable(recentAttendance)}${olderAttendance.length ? `<details class="employee-fold employee-older-attendance"><summary>عرض بقية السجل (${olderAttendance.length})</summary>${renderAttendanceTable(olderAttendance)}</details>` : ''}`
       : '<p class="employee-empty-note">لا يوجد حضور مسجل لهذا الشهر</p>';
-    return `<details class="employee-card"><summary class="employee-card-summary"><span class="employee-summary-person">${photo}<strong>${escapeHtml(employee.name)}</strong><span class="employee-summary-branches">يعمل في: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span></span><span class="employee-profile-toggle"><span>فتح بطاقة العامل</span><span>إغلاق البطاقة</span></span></summary><div class="employee-card-content"><div class="employee-card-head"><div class="employee-meta"><span>الراتب الأساسي: ${money(employee.salary)}</span><span>الفروع: ${escapeHtml(branchNames.join('، ') || 'غير محدد')}</span><span>اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</span></div><div class="employee-actions"><button class="secondary" onclick="editEmployee('${employee.id}')">تعديل العامل</button><button class="secondary" onclick="editEmployeeLogin('${employee.id}')">بيانات الدخول</button><button class="secondary" onclick="openDeduction('${employee.id}')">خصم</button><button class="primary" onclick="openPayrollDelivery('${employee.id}')">تسليم راتب</button></div></div><div class="employee-stats"><div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div><div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div><div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div></div><section class="employee-attendance"><div class="employee-section-title"><strong>التحضير والمغادرة</strong><span>${escapeHtml(month)} · ${employeeAttendance.length} سجل</span></div>${attendanceContent}</section><div class="employee-folds"><details class="employee-fold"><summary>الخصومات <span>${details.deductions.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div></details><details class="employee-fold"><summary>تسليمات الراتب <span>${details.deliveries.length}</span></summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div></details></div></div></details>`;
+    const id = escapeHtml(employee.id);
+    const controls = [['attendance', 'الحضور'], ['deductions', 'الخصومات'], ['salary', 'الراتب']];
+    return `<article class="employee-card">
+      <div class="staff-heading">
+        ${photo}
+        <div><strong>${escapeHtml(employee.name)}</strong>
+          <small>${escapeHtml(branchNames.join('، ') || 'لم يحدد المحل')}</small>
+          <small>${escapeHtml(formatShiftHours(employee.shiftStart, employee.shiftEnd))}</small>
+        </div>
+      </div>
+      <details class="staff-settings employee-fold">
+        <summary>إدارة العامل</summary>
+        <div class="employee-meta">اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</div>
+        <div class="employee-actions">
+          <button class="secondary" onclick="editEmployee('${id}')">تعديل العامل</button>
+          <button class="secondary" onclick="editEmployeeLogin('${id}')">بيانات الدخول</button>
+          <button class="danger-button" onclick="deleteEmployee('${id}')">حذف العامل</button>
+        </div>
+      </details>
+      <div class="staff-controls" role="group" aria-label="سجلات ${escapeHtml(employee.name)}">
+        ${controls.map(([key, label]) => `<button type="button" aria-expanded="false" aria-controls="${key}-${id}">${label}</button>`).join('')}
+      </div>
+      <section hidden id="attendance-${id}">
+        <div class="employee-section-title"><strong>الحضور والمغادرة</strong><span>${escapeHtml(month)} · ${employeeAttendance.length} سجل</span></div>
+        ${attendanceContent}
+      </section>
+      <section hidden id="deductions-${id}">
+        <div class="employee-section-title"><strong>إجمالي الخصومات · ${money(details.deductionsTotal)}</strong>
+          <button class="primary" onclick="openDeduction('${id}')">إضافة خصم</button></div>
+        <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div>
+      </section>
+      <section hidden id="salary-${id}">
+        <div class="employee-section-title"><strong>الراتب الأساسي · ${money(employee.salary)}</strong>
+          <button class="primary" onclick="openPayrollDelivery('${id}')">تسليم راتب</button></div>
+        <div class="employee-stats">
+          <div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div>
+          <div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div>
+          <div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div>
+        </div>
+        <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div>
+      </section>
+    </article>`;
   }));
+  const expanded = new Set($$('.staff-controls [aria-expanded="true"]').map(b => b.getAttribute('aria-controls')));
   $('#employeesContent').innerHTML = sections.join('') || '<div class="panel empty">لا يوجد عمال مسجلون</div>';
-  $$('#employeesContent .employee-card').forEach((card, index) => {
-    const employee = employees[index];
-    const meta = card.querySelector('.employee-meta');
-    const actions = card.querySelector('.employee-actions');
-    if (!employee || !meta) return;
-    const schedule = document.createElement('span');
-    schedule.textContent = `الدوام: ${formatShiftHours(employee.shiftStart, employee.shiftEnd)}`;
-    meta.append(schedule);
-    if (actions) {
-      const deleteButton = document.createElement('button');
-      deleteButton.type = 'button';
-      deleteButton.className = 'danger-button';
-      deleteButton.textContent = 'حذف العامل';
-      deleteButton.onclick = () => window.deleteEmployee(employee.id);
-      actions.append(deleteButton);
+  for (const group of $$('.staff-controls')) {
+    const buttons = [...group.querySelectorAll('button')];
+    function selectPanel(selected) {
+      for (const button of buttons) {
+        const active = button === selected;
+        button.setAttribute('aria-expanded', String(active));
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
+      }
     }
-  });
+    selectPanel(buttons.find(b => expanded.has(b.getAttribute('aria-controls'))));
+    for (const button of buttons) {
+      button.onclick = () => selectPanel(button.getAttribute('aria-expanded') === 'true' ? null : button);
+    }
+  }
   markViewFresh('employees');
 }
 
