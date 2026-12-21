@@ -1363,10 +1363,23 @@ async function loadOrders() {
     const pending = orders.filter(o => !o.delivered);
     $('#ordersList').innerHTML = pending.map(orderCard).join('') || '<div class="panel empty">لا توجد طلبات بانتظار التنزيل</div>';
     $('#completedOrders').innerHTML = orders.filter(o => o.delivered).map(orderCard).join('') || '<p class="empty">لا توجد طلبات منزّلة</p>';
+    const clear = $('#clearOrdersSummary');
+    const ids = pending.filter(o => !o.summaryCleared).map(o => o.id);
+    clear.hidden = !summary.length;
+    clear.onclick = async () => {
+      if (!confirm('محو الملخص الحالي فقط؟ ستبقى الطلبات متاحة للتنزيل، وستظهر الطلبات الجديدة في الملخص.')) return;
+      clear.disabled = true;
+      try {
+        await api('/api/orders/summary/clear',{method:'POST',body:JSON.stringify({ids})});
+        await loadOrders();
+        toast('تم محو الملخص');
+      } catch(error) { toast(error.message); }
+      finally { clear.disabled = false; }
+    };
     $('#ordersSummary').innerHTML = summary.map(row => `
       <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
-        <small>${row.stores.map(escapeHtml).join('، ')}</small></div>
-        <strong>عدد المحلات ${row.stores.length}</strong></div>`).join('') || '<p class="empty">لا توجد أصناف مطلوبة</p>';
+        <small class="summary-stores">المحلات · ${row.stores.map(escapeHtml).join('، ')}</small></div>
+        <strong>عدد المحلات ${row.stores.length}</strong></div>`).join('') || '<p class="empty">الملخص فارغ، وستظهر هنا الطلبات الجديدة</p>';
     for (const button of $$('#ordersList button')) {
       const order = pending.find(o => o.id === button.dataset.deliver);
       const card = button.closest('.order-card');

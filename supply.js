@@ -188,15 +188,34 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const orders = (data.orders || []).slice().reverse().map(order => {
       if (order.delivered) return order;
       const lines = order.lines.map(line => {
-        const row = summary.get(line.id) || { name: line.name, unit: line.unit, stores: new Map() };
-        row.stores.set(order.storeId, order.storeName);
-        summary.set(line.id, row);
+        if (!order.summaryCleared) {
+          const row = summary.get(line.id) || { name: line.name, unit: line.unit, stores: new Map() };
+          row.stores.set(order.storeId, order.storeName);
+          summary.set(line.id, row);
+        }
         const item = data.supplyItems.find(i => i.id === line.id);
         return { ...line, cents: item.cents, total: Math.round((line.qty || 0) * item.cents / 1000) };
       });
       return { ...order, lines };
     });
     res.json({ orders, summary: [...summary.values()].map(row => ({ ...row, stores: [...row.stores.values()] })) });
+  });
+
+  app.post('/api/orders/summary/clear', auth, admin, (req,res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.length || !ids.every(id=>typeof id === 'string' && id))
+      return res.status(400).json({error:'حدّث ملخص الطلبات أولًا'});
+    // Only clear the snapshot shown to the manager, preserving newer requests.
+    const visible = new Set(ids);
+    const data = readData();
+    let cleared = 0;
+    for (const order of data.orders || []) {
+      if (order.delivered || order.summaryCleared || !visible.has(order.id)) continue;
+      order.summaryCleared = true;
+      cleared++;
+    }
+    if (cleared) writeData(data);
+    res.json({cleared});
   });
 
   app.post('/api/orders/:id/deliver', auth, admin, (req, res) => {
