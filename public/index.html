@@ -3,35 +3,31 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=20261219-mobile-report-actions1">
+  <link rel="stylesheet" href="/styles.css?v=20261221-fruit">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
     <form id="loginForm" class="login-card">
-      <div class="brand-mark">ح</div><p class="eyebrow">نظام التحصيلات</p>
-      <h1>مرحباً بك</h1><p class="muted">سجّل الدخول للمتابعة إلى لوحة الشركة</p>
-      <label>اسم المستخدم<input id="username" autocomplete="username" required placeholder="admin"></label>
-      <label>كلمة المرور<div class="password-wrap"><input id="password" type="password" autocomplete="current-password" required placeholder="••••••••"><button type="button" id="togglePassword">عرض</button></div></label>
-      <p id="loginError" class="error"></p><button class="primary full" type="submit">تسجيل الدخول</button>
+      <div class="login-field username"><input id="username" autocomplete="username" required aria-label="اسم المستخدم" placeholder="اسم المستخدم"></div>
+      <div class="login-field password"><input id="password" type="password" autocomplete="current-password" required aria-label="كلمة المرور" placeholder="كلمة المرور"><button type="button" id="togglePassword">عرض</button></div>
+      <p id="loginError" class="error" role="alert"></p>
+      <button class="login-submit" type="submit">تسجيل الدخول 🍃</button>
     </form>
   </div>
 
   <div id="app" class="app hidden">
-    <aside class="sidebar">
-      <div class="logo"><div class="brand-mark small">ح</div><div><strong>نظام الحصيلة</strong><span>إدارة المبيعات والصرف</span></div></div>
-      <nav>
-        <button class="nav-item active" data-view="dashboard"><span>▦</span>لوحة المتابعة</button>
-        <button class="nav-item" data-view="stores"><span>⌂</span>المحلات</button>
-        <button class="nav-item" data-view="safe"><span>▣</span>الصندوق</button>
-        <button class="nav-item" data-view="reports"><span>≡</span>التقارير اليومية</button>
-        <button class="nav-item admin-only" data-view="employees"><span>♙</span>العمال والرواتب</button>
-        <button class="nav-item admin-only" data-view="users"><span>♙</span>المستخدمون والصلاحيات</button>
-      </nav>
-      <button id="logoutBtn" class="logout">↪ تسجيل الخروج</button>
-    </aside>
-
     <main>
-      <header class="topbar"><div><p id="todayLabel"></p><h2 id="viewTitle">لوحة المتابعة</h2></div><div class="profile"><div class="avatar" id="avatar">م</div><div><strong id="userName"></strong><span id="userRole"></span></div></div></header>
+      <header class="topbar"><div><p id="todayLabel"></p><h2 id="viewTitle">لوحة المتابعة</h2></div><div class="profile"><div class="avatar" id="avatar">م</div><div><strong id="userName"></strong><span id="userRole"></span></div></div>      <button id="logoutBtn" class="logout">↪ تسجيل الخروج</button></header>
+      <div class="sidebar">
+      <nav>
+        <button class="nav-item active" data-view="dashboard"><span>📊</span>لوحة المتابعة</button>
+        <button class="nav-item" data-view="stores"><span>🏪</span>المحلات</button>
+        <button class="nav-item" data-view="safe"><span>💵</span>الصندوق</button>
+        <button class="nav-item" data-view="reports"><span>📋</span>التقارير اليومية</button>
+        <button class="nav-item admin-only" data-view="employees"><span>👥</span>العمال والرواتب</button>
+        <button class="nav-item admin-only" data-view="users"><span>⚙️</span>المستخدمون والصلاحيات</button>
+      </nav>
+      </div>
       <section id="dashboardView" class="view active">
         <div class="summary-grid">
           <article class="stat-card"><span class="icon green">₪</span><div><p>الكاش في الصندوق</p><strong id="safeCash">0 ر.س</strong></div></article>
