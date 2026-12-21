@@ -704,7 +704,7 @@ app.get('/api/employees', auth, admin, (req, res) => {
   const employees = data.employees.filter(e => e.active).map(employee => {
     const statement = payroll(data, employee, month);
     const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
-    return { ...employee, documents: documents(employee, currentDate), loginUsername: loginUser?.username || '',
+    return { ...employee, documents: documentStatus(data, employee, currentDate), loginUsername: loginUser?.username || '',
       month, baseSalary:employee.salary, salary:statement.salary, deductions:statement.deductionsTotal, paid:statement.paid, remaining:statement.remaining };
   });
   res.json(employees);
@@ -905,12 +905,33 @@ app.get('/api/payroll/me', auth, workerOnly, (req, res) => {
   res.set('Cache-Control', 'private, no-store').json({...payroll(data, linked.employee, month), ...workerDebts(data,linked.employee.id)});
 });
 
+function documentStatus(data, employee, date) {
+  return documents(employee,date).map(doc => {
+    const image = data.documentPhotos?.[employee.id]?.[doc.key];
+    if (!image) return doc;
+    const photoUrl = '/api/employees/' + encodeURIComponent(employee.id) + '/documents/' + doc.key + '/photo?v=' + image.version;
+    return {...doc, photoUrl};
+  });
+}
+
+app.get('/api/employees/:id/documents/:key/photo', auth, (req,res) => {
+  res.set('Cache-Control','private, no-store');
+  const data = readData();
+  const {id,key} = req.params;
+  const isManager = req.user.role === 'admin' && data.users.some(u=>u.id===req.user.id && u.active && u.role==='admin');
+  if (!isManager && (req.user.role !== 'worker' || getWorkerEmployee(data,req.user.id)?.employee.id !== id))
+    return res.sendStatus(403);
+  const photo = Object.hasOwn(documentNames,key) && data.documentPhotos?.[id]?.[key];
+  if (!photo?.jpeg || !data.employees.some(e=>e.id===id && e.active)) return res.sendStatus(404);
+  res.type('image/jpeg').send(Buffer.from(photo.jpeg,'base64'));
+});
+
 app.get('/api/document-status', auth, (req, res) => {
   const data = readData();
   if (req.user.role === 'admin') return res.json(alerts(data, today()));
   const linked = getWorkerEmployee(data, req.user.id);
   if (!linked) return res.sendStatus(403);
-  res.json(documents(linked.employee, today()));
+  res.json(documentStatus(data, linked.employee, today()));
 });
 
 app.put('/api/employees/:id/documents', auth, admin, (req, res) => {
@@ -920,10 +941,24 @@ app.put('/api/employees/:id/documents', auth, admin, (req, res) => {
   const keys = Object.keys(documentNames);
   if (!keys.every(key => validExpiry(req.body?.[key])))
     return res.status(400).json({ error: 'أدخل تاريخ انتهاء ميلادي صحيحًا' });
+  const changes = req.body.photos ?? {};
+  if (typeof changes !== 'object' || Array.isArray(changes) || Object.keys(changes).some(k=>!keys.includes(k)))
+    return res.status(400).json({error:'نوع الوثيقة غير صالح'});
+  const photos = {...data.documentPhotos?.[employee.id]};
+  for (const [key,photo] of Object.entries(changes)) {
+    if (photo === null) {
+      delete photos[key];
+      continue;
+    }
+    if (typeof photo !== 'string' || photo.length > 5000000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))
+      return res.status(400).json({error:'صورة '+documentNames[key]+' غير صالحة أو كبيرة جدًا'});
+    photos[key] = {jpeg:photo.split(',')[1],version:uid('doc')};
+  }
+  if (Object.keys(changes).length) (data.documentPhotos ??= {})[employee.id] = photos;
   employee.expiry = Object.fromEntries(keys.map(key => [key, req.body[key]]));
   employee.updatedAt = new Date().toISOString();
   writeData(data);
-  res.json(documents(employee, today()));
+  res.json(documentStatus(data, employee, today()));
 });
 
 app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
@@ -943,7 +978,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt || null
   } : null;
-  res.json({ documents: documents(linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
+  res.json({ documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {

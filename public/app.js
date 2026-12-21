@@ -130,7 +130,7 @@ async function convertHeicPhoto(file) {
   return converted;
 }
 
-async function readEmployeePhoto(file) {
+async function readEmployeePhoto(file, maxSide = 1200) {
   let sourceFile = file;
   let convertedHeic = false;
   if (await isHeicPhoto(file)) {
@@ -155,7 +155,7 @@ async function readEmployeePhoto(file) {
     }
   }
   if (!image.naturalWidth || !image.naturalHeight) throw new Error('الصورة غير صالحة، اختر صورة أخرى');
-  const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+  const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -1412,6 +1412,7 @@ function documentTiles(list = []) {
   return `<div class="document-grid">${list.map(d => `
     <div class="document-tile ${d.alert ? (d.days <= 0 ? 'expired' : 'due') : ''}">
       <strong>${escapeHtml(d.label)}</strong>
+      ${d.photoUrl ? `<button type="button" class="doc-thumbnail" aria-label="تكبير صورة ${escapeHtml(d.label)}"><img loading="lazy" alt="صورة ${escapeHtml(d.label)}" src="${escapeHtml(d.photoUrl)}"></button>` : ''}
       <span>${escapeHtml(d.text)}</span>
       ${d.date ? `<time dir="ltr">${escapeHtml(d.date)}</time>` : ''}
     </div>`).join('')}</div>`;
@@ -1419,11 +1420,17 @@ function documentTiles(list = []) {
 function documentEditor(list = []) {
   return `${documentTiles(list)}
     <details class="employee-fold">
-      <summary>تعديل تواريخ الانتهاء</summary>
+      <summary>تعديل تواريخ الانتهاء والصور</summary>
       <form class="expiry-form">
-        ${list.map(d => `<label class="field">انتهاء ${escapeHtml(d.label)} (ميلادي)
-          <input type="date" name="${d.key}" value="${escapeHtml(d.date)}"></label>`).join('')}
-        <button class="primary">حفظ التواريخ</button>
+        ${list.map(d => `<div class="doc-fields">
+          <label class="field">انتهاء ${escapeHtml(d.label)} (ميلادي)
+            <input type="date" name="${d.key}" value="${escapeHtml(d.date)}"></label>
+          <label class="field">${d.photoUrl ? 'استبدال' : 'إضافة'} صورة ${escapeHtml(d.label)}
+            <input type="file" accept="image/*" data-document="${d.key}"></label>
+          <img class="doc-preview hidden" alt="معاينة ${escapeHtml(d.label)}">
+          ${d.photoUrl ? '<label class="remove-doc"><input type="checkbox"> حذف الصورة عند الحفظ</label>' : ''}
+        </div>`).join('')}
+        <button class="primary">حفظ التواريخ والصور</button>
       </form>
     </details>`;
 }
@@ -1447,6 +1454,34 @@ $('#documentAlerts').onclick = async event => {
     target.scrollIntoView({block:'center',behavior:'smooth'});
   }
 };
+document.addEventListener('click', event => {
+  const thumb = event.target.closest('.doc-thumbnail');
+  if (!thumb) return;
+  const image = thumb.querySelector('img');
+  openModal(image.alt,`<img class="doc-full" src="${escapeHtml(image.src)}" alt="${escapeHtml(image.alt)}">`);
+});
+$('#employeesContent').addEventListener('change', async event => {
+  const input = event.target;
+  const group = input.closest('.doc-fields');
+  if (!group || input.type === 'date') return;
+  const preview = group.querySelector('.doc-preview');
+  const file = group.querySelector('[type=file]');
+  const remove = group.querySelector('[type=checkbox]');
+  if (input === remove && remove.checked) file.value = '';
+  if (input === file && remove) remove.checked = false;
+  preview.removeAttribute('src');
+  preview.classList.add('hidden');
+  const selected = file.files[0];
+  if (!selected) return;
+  try {
+    const src = await readEmployeePhoto(selected,2000);
+    if (file.files[0] !== selected) return;
+    preview.src = src;
+    preview.classList.remove('hidden');
+  } catch(error) {
+    if (file.files[0] === selected) { file.value = ''; toast(error.message); }
+  }
+});
 $('#employeesContent').addEventListener('submit', async event => {
   const form = event.target;
   if (!form.matches('.expiry-form')) return;
@@ -1455,11 +1490,21 @@ $('#employeesContent').addEventListener('submit', async event => {
   const button = form.querySelector('button');
   button.disabled = true;
   try {
+    const photos = {};
+    for (const input of form.querySelectorAll('[data-document]')) {
+      const group = input.closest('.doc-fields');
+      if (group.querySelector('[type=checkbox]')?.checked) photos[input.dataset.document] = null;
+      else if (input.files.length) {
+        const preview = group.querySelector('.doc-preview');
+        if (!preview.hasAttribute('src')) return toast('انتظر ظهور معاينة الصورة ثم احفظ');
+        photos[input.dataset.document] = preview.src;
+      }
+    }
     const docs = await api('/api/employees/' + encodeURIComponent(box.dataset.employee) + '/documents', {
-      method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(form)))
+      method:'PUT', body:JSON.stringify({...Object.fromEntries(new FormData(form)),photos})
     });
     box.innerHTML = documentEditor(docs);
-    toast('تم حفظ تواريخ الانتهاء');
+    toast('تم حفظ الوثائق');
     await refreshDocuments();
   } catch(error) { toast(error.message); }
   finally { button.disabled = false; }
