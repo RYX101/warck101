@@ -240,7 +240,7 @@ function stopWorkerCamera() {
     video.classList.add('hidden');
   }
   $('#workerCancelCamera').classList.add('hidden');
-  $('#workerCheckIn').textContent = 'صور حظورك';
+  $('#checkInLabel').textContent = 'صور حضورك';
 }
 
 async function startWorkerCamera() {
@@ -255,7 +255,7 @@ async function startWorkerCamera() {
     video.srcObject = workerCameraStream;
     await video.play();
     video.classList.remove('hidden');
-    $('#workerCheckIn').textContent = 'التقاط الصورة وتسجيل الحضور';
+    $('#checkInLabel').textContent = 'التقاط الصورة وتسجيل الحضور';
     $('#workerCancelCamera').classList.remove('hidden');
   } catch (error) {
     stopWorkerCamera();
@@ -295,7 +295,7 @@ async function loadWorkerPortal() {
     ? `يعمل في: ${workerAttendanceStores.map(store => store.name).join('، ')}`
     : 'لا يوجد فرع محدد';
   $('#workerShiftHours').textContent = `الدوام: ${formatShiftHours(state.employee.shiftStart, state.employee.shiftEnd)}`;
-  $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
+  $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
   const storeSelect = $('#workerAttendanceStore');
   const multipleStores = workerAttendanceStores.length > 1;
   $('#attendanceStoreField').classList.toggle('hidden', !multipleStores);
@@ -333,21 +333,21 @@ async function loadWorkerPortal() {
     storeSelect.disabled = true;
     try {
       if (!workerCameraStream) {
-        submitButton.textContent = 'جارٍ فتح الكاميرا…';
+        $('#checkInLabel').textContent = 'جارٍ فتح الكاميرا…';
         await startWorkerCamera();
         return;
       }
       const photo = captureWorkerAttendancePhoto();
       if (!photo) return;
       stopWorkerCamera();
-      submitButton.textContent = 'جارٍ تسجيل الحضور…';
+      $('#checkInLabel').textContent = 'جارٍ تسجيل الحضور…';
       await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:storeSelect.value, photo }) });
       await loadWorkerPortal();
     } catch (error) {
       stopWorkerCamera();
       toast(error.message);
     } finally {
-      if (!workerCameraStream) submitButton.textContent = 'صور حظورك';
+      if (!workerCameraStream) $('#checkInLabel').textContent = 'صور حضورك';
       storeSelect.disabled = false;
       submitButton.disabled = false;
       workerAttendanceSubmitting = false;

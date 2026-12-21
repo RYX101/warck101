@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=transfer1">
+  <link rel="stylesheet" href="/styles.css?v=worker1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -89,22 +89,31 @@
     </main>
   </div>
 
-  <div id="workerPortal" class="worker-portal hidden" style="max-width:720px;margin:24px auto;padding:16px">
-    <header class="worker-page-head"><p id="workerDate" class="muted"></p><h2>صفحة التحضير</h2></header>
-    <section class="worker-person-card"><img id="workerProfilePhoto" class="hidden" alt="الصورة الشخصية للعامل"><div class="avatar" id="workerAvatar">ع</div><strong id="workerName"></strong><p id="workerAssignedStores" class="muted"></p><p id="workerShiftHours" class="muted"></p></section>
-    <section class="panel" style="padding:20px">
-      <h3>التحضير والمغادرة</h3>
+  <div id="workerPortal" class="worker-portal hidden">
+    <header class="worker-page-head">
+      <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v13H3V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M7 14h.1M12 14h.1M17 14h.1M7 17h.1M12 17h.1"/></svg><span id="workerDate"></span></p>
+      <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5v17h14V5h-4M9 6V3h2a1 1 0 0 1 2 0h2v3ZM8 11h8M8 15h8M8 18h8"/></svg>صفحة التحضير</h2>
+    </header>
+    <section class="worker-person-card">
+      <img id="workerProfilePhoto" class="hidden" alt="الصورة الشخصية للعامل">
+      <div class="avatar" id="workerAvatar">ع</div>
+      <strong><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM3 22v-2a9 6 0 0 1 18 0v2Z"/></svg><span id="workerName"></span></strong>
+      <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22S4 15 4 10a8 8 0 1 1 16 0c0 5-8 12-8 12ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg><span id="workerAssignedStores"></span></p>
+      <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2"/></svg><span id="workerShiftHours"></span></p>
+    </section>
+    <section class="panel">
+      <h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5v17h14V5h-4M9 6V3h2a1 1 0 0 1 2 0h2v3ZM8 14l3 3 5-6"/></svg>التحضير والمغادرة</h3>
       <p id="workerAttendanceStatus" class="muted">جارٍ تحميل سجل الدوام...</p>
       <form id="workerCheckInForm" class="hidden">
         <label id="attendanceStoreField" class="field hidden">المحل<select id="workerAttendanceStore" name="storeId" required></select></label>
         <div class="worker-camera-field"><video id="workerCamera" class="hidden" autoplay playsinline muted></video></div>
-        <button id="workerCheckIn" class="primary full" type="submit">صور حظورك</button>
+        <button id="workerCheckIn" class="primary full" type="submit"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z"/></svg><span id="checkInLabel">صور حضورك</span></button>
         <button id="workerCancelCamera" class="secondary full hidden" type="button">إلغاء</button>
       </form>
       <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
     </section>
     <section class="panel worker-orders">
-      <div class="toolbar"><h3>طلب بضائع</h3><button class="secondary" id="refreshMine">تحديث</button></div>
+      <div class="toolbar"><h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 7 4.5V10l-5 2.5v6L12 23l10-4.5v-6L17 10V4.5ZM7 4.5 12 7l5-2.5M12 7v5.5L7 10m5 2.5 5-2.5M2 12.5 12 17l10-4.5M12 17v6"/></svg>طلب بضائع</h3><button class="secondary" id="refreshMine"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-1 6"/></svg>تحديث</button></div>
       <form id="orderForm">
         <p class="muted">اختر الأصناف التي تحتاجها ثم اضغط إرسال الطلب.</p>
         <div id="orderItems"></div>
@@ -112,7 +121,7 @@
       </form>
       <h3>آخر طلباتي</h3><div id="myOrders"></div>
     </section>
-    <button id="workerLogoutBtn" class="secondary full" type="button" style="margin-top:12px">تسجيل الخروج</button>
+    <button id="workerLogoutBtn" class="secondary full" type="button">تسجيل الخروج</button>
   </div>
 
   <div id="attendancePhotoViewer" class="attendance-photo-viewer hidden" role="dialog" aria-modal="true" aria-label="صورة التحضير">
@@ -121,6 +130,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=transfer1"></script>
+  <script src="/app.js?v=worker1"></script>
 </body>
 </html>
