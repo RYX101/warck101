@@ -336,3 +336,15 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 #workerCamera{margin:12px auto 0}
 #workerCancelCamera{margin-top:8px}
 .worker-orders>h3{margin:18px 0 10px;font-size:16px}
+
+.install-app:not([hidden]){
+  display:block;margin:18px auto;padding:10px 20px;border:1px solid #d0e3c6;border-radius:24px;
+  color:#205b19;background:#fff;font:700 14px Tahoma,Arial;cursor:pointer;box-shadow:0 3px 10px #26340014
+}
+.login-card .install-app{position:absolute;top:2%;left:50%;transform:translateX(-50%);margin:0;white-space:nowrap}
+#installHelp{width:min(380px,90%);padding:22px;border:0;border-radius:22px;color:var(--navy)}
+#installHelp::backdrop{background:#17221477}
+#installHelp p{line-height:1.9}
+#installHelp h3{margin:0}
+@media(display-mode:standalone){.install-app:not([hidden]){display:none}}
+.install-app[hidden]{display:none!important}
