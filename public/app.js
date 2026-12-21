@@ -418,7 +418,7 @@ function switchView(name) {
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $$('.view').forEach((view) => view.classList.remove('active'));
   $(`#${name}View`).classList.add('active');
-  $('#viewTitle').textContent = { dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
+  $('#viewTitle').textContent = { supply: 'توريد البضائع', dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
   const loaders = {
     dashboard: () => loadDashboard(),
     stores: () => loadStores(true),
@@ -427,12 +427,14 @@ function switchView(name) {
     users: loadUsers,
     employees: loadEmployees
   };
+  if (name === "supply") return loadSupply().catch(error => toast(error.message));
   if (loaders[name]) refreshViewIfNeeded(name, loaders[name]);
 }
 
 async function loadStores(refresh = false) {
   if (refresh || !dashboardData) await loadDashboard();
   $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="editStore('${store.id}')">تعديل</button> <button class="secondary" onclick="deleteStore('${store.id}','${escapeHtml(store.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  if (me.role === 'admin') await loadBalances();
   markViewFresh('stores');
 }
 
@@ -1072,3 +1074,120 @@ document.addEventListener('submit', async (event) => {
     } catch (error) { toast(error.message); }
   }
 });
+
+const supplyMoney = cents => (cents / 100).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س';
+let supplyItems = [];
+let sendingDelivery = false;
+let balanceVersion = 0;
+
+$('#balanceMonth').value = today.slice(0, 7);
+$('#balanceMonth').onchange = loadBalances;
+async function loadBalances() {
+  const version = ++balanceVersion;
+  const output = $('#balances');
+  output.textContent = 'جارٍ تحميل الأرصدة…';
+  try {
+    const stores = await api('/api/supply/balances?month=' + encodeURIComponent($('#balanceMonth').value));
+    if (version !== balanceVersion) return;
+    output.innerHTML = stores.map(store => `
+      <details class="panel supply-balance">
+        <summary>${escapeHtml(store.name)} · ${escapeHtml(store.code)} <strong>${supplyMoney(store.total)}</strong></summary>
+        ${store.rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>القيمة</th></tr></thead>
+          <tbody>${store.rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${row.unit}</td><td>${row.qty / 1000}</td><td>${supplyMoney(row.total)}</td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="empty">لم تُورّد بضائع لهذا المحل خلال الشهر</p>'}
+      </details>`).join('') || 'لا توجد محلات مسجلة';
+  } catch (error) {
+    if (version === balanceVersion) output.textContent = error.message;
+  }
+}
+
+async function loadSupply() {
+  const [items, stores] = await Promise.all([api('/api/supply/items'), api('/api/stores')]);
+  supplyItems = items;
+  const select = $('#supplyStore');
+  const previous = select.value;
+  select.innerHTML = '<option value="">اختر المحل</option>' + stores.map(s =>
+    `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · ${escapeHtml(s.code)}</option>`).join('');
+  select.value = stores.some(s => s.id === previous) ? previous : '';
+  renderCatalog();
+}
+
+function renderCatalog() {
+  const quantities = new Map($$('#catalog input').map(input => [input.id, input.value]));
+  $('#catalog').innerHTML = supplyItems.map(item => `
+    <div class="panel supply-line">
+      <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${supplyMoney(item.cents)} / ${item.unit}</small></label>
+      <button type="button" class="secondary" data-price="${item.id}">تعديل السعر</button>
+      <input id="${item.id}" type="number" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
+      <output></output>
+    </div>`).join('') || '<div class="panel empty">أضف أول صنف لبدء التوريد</div>';
+  for (const input of $$('#catalog input')) input.value = quantities.get(input.id) || '';
+  updateDelivery();
+}
+
+function updateDelivery() {
+  let total = 0;
+  const lines = [];
+  for (const item of supplyItems) {
+    const input = document.getElementById(item.id);
+    const qty = input.validity.valid ? Math.round(Number(input.value) * 1000) : 0;
+    const amount = Math.round(item.cents * qty / 1000);
+    input.nextElementSibling.textContent = supplyMoney(amount);
+    if (qty) lines.push({ id: item.id, qty, cents: item.cents });
+    total += amount;
+  }
+  $('#deliveryTotal').textContent = 'الإجمالي ' + supplyMoney(total);
+  $('#deliveryForm button.primary').disabled = sendingDelivery || !lines.length;
+  return lines;
+}
+
+$('#itemForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const body = Object.fromEntries(new FormData(form));
+  body.cents = Math.round(Number(body.price) * 100);
+  try {
+    const item = await api('/api/supply/items', { method: 'POST', body: JSON.stringify(body) });
+    supplyItems.push(item);
+    form.reset();
+    renderCatalog();
+    toast('تم حفظ الصنف');
+  } catch (error) { toast(error.message); }
+};
+
+$('#catalog').onclick = event => {
+  const item = supplyItems.find(i => i.id === event.target.dataset.price);
+  if (!item) return;
+  openModal('تعديل سعر الوحدة', `<form id="priceForm"><label class="field">${escapeHtml(item.name)} / ${item.unit}
+    <input type="number" required min="0.01" max="999999.99" step="0.01" value="${item.cents / 100}"></label>
+    <p>يسري السعر الجديد على التوريدات القادمة فقط.</p><button class="primary">حفظ السعر</button></form>`);
+  $('#priceForm').onsubmit = async e => {
+    e.preventDefault();
+    const cents = Math.round(Number($('#priceForm input').value) * 100);
+    try {
+      await api('/api/supply/items/' + item.id, { method: 'PUT', body: JSON.stringify({ cents }) });
+      item.cents = cents;
+      closeModal();
+      renderCatalog();
+      toast('تم تعديل السعر');
+    } catch (error) { toast(error.message); }
+  };
+};
+
+$('#deliveryForm').oninput = updateDelivery;
+$('#deliveryForm').onsubmit = async event => {
+  event.preventDefault();
+  const lines = updateDelivery();
+  if (sendingDelivery || !lines.length) return;
+  sendingDelivery = true;
+  updateDelivery();
+  try {
+    const result = await api('/api/supply', { method: 'POST', body: JSON.stringify({ storeId: $('#supplyStore').value, lines }) });
+    $('#deliveryForm').reset();
+    $('#balanceMonth').value = result.date.slice(0, 7);
+    viewRefreshTimes.delete('stores');
+    await loadBalances();
+    toast('تم التوريد وتحديث رصيد المحل');
+  } catch (error) { toast(error.message); }
+  finally { sendingDelivery = false; updateDelivery(); }
+};

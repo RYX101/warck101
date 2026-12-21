@@ -1,3 +1,4 @@
+import { registerSupply } from './supply.js';
 import express from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -405,6 +406,8 @@ app.delete('/api/users/:id', auth, admin, (req, res) => {
   writeData(data);
   res.json({ ok: true });
 });
+
+registerSupply(app, { auth, admin, readData, writeData, today, uid });
 
 app.get('/api/stores', auth, (req, res) => {
   const data = readData();

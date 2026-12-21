@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=20261221-fruit">
+  <link rel="stylesheet" href="/styles.css?v=supply1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -26,6 +26,7 @@
         <button class="nav-item" data-view="reports"><span>📋</span>التقارير اليومية</button>
         <button class="nav-item admin-only" data-view="employees"><span>👥</span>العمال والرواتب</button>
         <button class="nav-item admin-only" data-view="users"><span>⚙️</span>المستخدمون والصلاحيات</button>
+        <button class="nav-item admin-only" data-view="supply"><span>📦</span>توريد البضائع</button>
       </nav>
       </div>
       <section id="dashboardView" class="view active">
@@ -40,7 +41,28 @@
         <div id="storeCards" class="store-grid"></div>
       </section>
 
-      <section id="storesView" class="view"><div class="toolbar"><div><h3>المحلات</h3><p class="muted">إدارة المحلات وحركة التحصيل اليومية</p></div><button id="openStore" class="primary admin-only">＋ محل جديد</button></div><div id="storesTable"></div></section>
+      <section id="storesView" class="view"><div class="toolbar"><div><h3>المحلات</h3><p class="muted">إدارة المحلات وحركة التحصيل اليومية</p></div><button id="openStore" class="primary admin-only">＋ محل جديد</button></div><div id="storesTable"></div>
+        <div class="admin-only">
+          <div class="toolbar"><h3>رصيد البضائع المورّدة</h3><label>الشهر <input id="balanceMonth" class="date-input" type="month"></label></div>
+          <div id="balances"></div>
+        </div>
+      </section>
+      <section id="supplyView" class="view">
+        <h3>إضافة صنف</h3>
+        <form id="itemForm" class="panel supply-fields">
+          <label class="field">اسم الصنف<input name="name" maxlength="100" required placeholder="مثال، برتقال"></label>
+          <label class="field">الوحدة<select name="unit"><option>كرتون</option><option>حبة</option><option>كيلو</option><option>شدة</option><option>بالة</option></select></label>
+          <label class="field">سعر الوحدة بالريال<input name="price" type="number" step="0.01" min="0.01" max="999999.99" required></label>
+          <button class="primary">حفظ الصنف</button>
+        </form>
+        <form id="deliveryForm">
+          <div class="toolbar"><div><h3>توريد البضائع</h3><p class="muted">أدخل الكميات للأصناف المطلوبة فقط</p></div>
+            <select required class="date-input" id="supplyStore" aria-label="المحل"></select>
+          </div>
+          <div id="catalog"></div>
+          <div class="panel supply-footer"><strong id="deliveryTotal"></strong><button class="primary" disabled>تأكيد التوريد</button></div>
+        </form>
+      </section>
       <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
       <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
       <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div><div id="employeesContent"></div></section>
@@ -72,6 +94,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=20261219-lazy-heic1"></script>
+  <script src="/app.js?v=supply1"></script>
 </body>
 </html>
