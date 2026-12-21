@@ -580,7 +580,7 @@ async function loadEmployees() {
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
     const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
-    const deliveryRows = details.deliveries.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${money(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
+    const deliveryRows = details.deliveries.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${payMoney(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
     const branchNames = (employee.storeIds || []).map(id => stores.find(store => store.id === id)?.name).filter(Boolean);
     const photoZoom = Number(employee.photoZoom || 1);
     const initial = escapeHtml(employee.name.slice(0, 1));
@@ -633,13 +633,14 @@ async function loadEmployees() {
         <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div>
       </section>
       <section hidden id="salary-${id}">
-        <div class="employee-section-title"><strong>الراتب الأساسي · ${money(employee.salary)}</strong>
-          <button class="primary" onclick="openPayrollDelivery('${id}')">تسليم راتب</button></div>
-        <div class="employee-stats">
-          <div class="employee-stat"><span>الخصومات</span><strong>${money(details.deductionsTotal)}</strong></div>
-          <div class="employee-stat"><span>المسلّم</span><strong>${money(details.paid)}</strong></div>
-          <div class="employee-stat"><span>المتبقي</span><strong>${money(details.remaining)}</strong></div>
-        </div>
+        <div class="employee-section-title"><strong>راتب ${escapeHtml(month)} · ${payMoney(details.salary)}</strong>
+          <button class="primary" ${details.due > 0 ? '' : 'disabled'} onclick="openPayrollDelivery('${id}')">تسليم راتب</button></div>
+        <div class="pay-row">الخصومات <strong>${payMoney(details.deductionsTotal)}</strong></div>
+        <div class="pay-row">المسلّم <strong>${payMoney(details.paid)}</strong></div>
+        ${balanceSummary(details)}
+        <button class="secondary edit-balance" type="button" data-id="${id}" data-month="${month}">تحديد المتبقي له أو عليه</button>
+        ${balanceHistory(details)}
+        <h4>دفعات الراتب</h4>
         <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows || '<tr><td colspan="4" class="empty">لا توجد تسليمات</td></tr>'}</tbody></table></div>
       </section>
     </article>`;
@@ -1078,7 +1079,8 @@ window.editDeduction = async (deductionId) => {
 window.openPayrollDelivery = async (employeeId) => {
   const month = $('#employeesMonth').value || today.slice(0,7);
   const details = await api(`/api/employees/${employeeId}/details?month=${encodeURIComponent(month)}`);
-  openModal('تسليم راتب', `<form id="payrollDeliveryForm"><div class="form-grid"><label class="field">المتبقي من الراتب<input value="${details.remaining}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.remaining}" step="0.01" required></label><label class="field">طريقة التسليم<select name="paymentMethod" required><option value="cash">كاش من الصندوق</option><option value="transfer">تحويل بنكي</option></select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><p class="muted">الكاش يُخصم من الصندوق، والتحويل يُسجّل كراتب مسلّم دون تغيير رصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
+  if (details.due <= 0) return toast('لا يوجد مبلغ مستحق للتسليم');
+  openModal('تسليم راتب', `<form id="payrollDeliveryForm">${payBreakdown(details)}<div class="form-grid"><label class="field">المتاح للتسليم مع الرصيد المرحّل<input value="${details.remaining}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.remaining}" step="0.01" required></label><label class="field">طريقة التسليم<select name="paymentMethod" required><option value="cash">كاش من الصندوق</option><option value="transfer">تحويل بنكي</option></select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><p class="muted">الكاش يُخصم من الصندوق، والتحويل يُسجّل كراتب مسلّم دون تغيير رصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
   $('#payrollDeliveryForm').onsubmit = async event => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.month = month; try { await api(`/api/employees/${employeeId}/payroll-deliveries`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); await loadDashboard(); toast('تم تسليم الراتب'); } catch(error){toast(error.message)} };
 };
 
@@ -1452,14 +1454,14 @@ async function loadStatement() {
     $('#salaryMonth').value = statement.month;
     const entries = [
       ['الراتب الأساسي',statement.salary],['الخصومات',statement.deductionsTotal],
-      ['صافي الراتب',statement.net],['المسلّم',statement.paid],['المتبقي',statement.remaining]
+      ['صافي الراتب',statement.net],['المسلّم',statement.paid]
     ];
     const rows = (items, description) => items.map(item => `<div class="pay-row"><span>
       ${escapeHtml(description(item))}<small>${escapeHtml(item.date)}</small></span>
       <strong>${supplyMoney(Math.round(Number(item.amount)*100))}</strong></div>`).join('');
     box.innerHTML = entries.map(([name,amount]) =>
       `<div class="pay-row"><span>${name}</span><strong>${supplyMoney(Math.round(amount*100))}</strong></div>`).join('') +
-      '<h4>تفاصيل الخصومات</h4>' + (rows(statement.deductions,d=>d.description) || 'لا توجد خصومات لهذا الشهر') +
+      balanceSummary(statement) + balanceHistory(statement) + '<h4>تفاصيل الخصومات</h4>' + (rows(statement.deductions,d=>d.description) || 'لا توجد خصومات لهذا الشهر') +
       '<h4>دفعات الراتب</h4>' + (rows(statement.deliveries,p=>p.paymentMethod==='transfer'?'تحويل':'كاش') || 'لا توجد دفعات لهذا الشهر');
   } catch(error) { if(version===statementVersion) box.textContent = error.message; }
 }
@@ -1468,3 +1470,69 @@ $('#salaryDetails').ontoggle = event => {
   if (event.target.open) loadStatement();
   else { statementVersion++; $('#salaryStatement').replaceChildren(); }
 };
+
+function payMoney(value) {
+  return supplyMoney(Math.round(Number(value) * 100));
+}
+function signedPay(value) {
+  return (value < 0 ? 'عليه ' : value > 0 ? 'له ' : '') + payMoney(Math.abs(value));
+}
+function payBreakdown(statement) {
+  const formatter = new Intl.DateTimeFormat('ar-EG',{month:'long',year:'numeric',timeZone:'UTC'});
+  const text = statement.breakdown.map(part => {
+    const name = formatter.format(new Date(part.month+'-01T00:00:00Z'));
+    return Math.abs(part.amount).toLocaleString('ar-EG',{maximumFractionDigits:2})+' ريال لشهر '+name;
+  }).join(' · ');
+  return text ? `<small class="pay-breakdown">${text}</small>` : '';
+}
+function balanceSummary(statement) {
+  return `<div class="pay-row">المرحّل من الأشهر السابقة<strong>${signedPay(statement.carry)}</strong></div>
+    ${statement.adjustment ? `<div class="pay-row">تسوية يدوية · ${statement.adjustment > 0 ? "زيادة" : "تخفيض"}<strong>${payMoney(Math.abs(statement.adjustment))}</strong></div>` : ''}
+    <div class="balance-pair">
+      <div>متبقي له<strong>${payMoney(statement.due)}</strong></div>
+      <div>متبقي عليه<strong>${payMoney(statement.owed)}</strong></div>
+    </div>${payBreakdown(statement)}`;
+}
+function balanceHistory(statement) {
+  return `<details class="balance-history"><summary>سجل الأرصدة بالشهور والتواريخ</summary>
+    ${statement.history.slice().reverse().map(row=>`
+      <div class="pay-row"><span>${row.month}<small>المرحّل من السابق · ${signedPay(row.carry)}</small></span>
+      <strong>${signedPay(row.remaining)}</strong></div>`).join('')}
+    ${statement.balances.length ? '<h4>الرصيد المحدد يدويًا عند كل تسوية</h4>' : ''}
+    ${statement.balances.slice().reverse().map(b=>`
+      <div class="pay-row"><span>شهر ${b.month}<small>بتاريخ ${b.date}</small></span>
+        <strong>${b.side==='due'?'له':'عليه'} ${payMoney(b.amount)}</strong></div>`).join('')}
+    </details>`;
+}
+$('#employeesContent').addEventListener('click', async event => {
+  const button = event.target.closest('.edit-balance');
+  if (!button) return;
+  const {id,month} = button.dataset;
+  try {
+    const state = await api('/api/employees/'+encodeURIComponent(id)+'/details?month='+month);
+    openModal('تحديد الرصيد · '+state.name, `<form id="setBalance">
+      <p>راتب شهر <b>${month}</b> · الرصيد الحالي ${signedPay(state.remaining)}</p>
+      <div class="form-grid">
+        <label class="field">نوع الرصيد<select name="side"><option value="due">متبقي له</option><option value="owed" ${state.remaining<0?'selected':''}>متبقي عليه</option></select></label>
+        <label class="field">تاريخ التسوية<input type="date" name="date" required value="${today}"></label>
+        <label class="field full">الرصيد النهائي بالريال<input type="number" name="amount" min="0" max="99999999" step="0.01" required placeholder="0.00"></label>
+      </div>
+      <p class="muted">سيحلّ هذا المبلغ محل المتبقي الحالي لشهر ${month} ويُرحّل للشهر التالي. أدخل صفرًا لتصفير الرصيد. لا يتغيّر الصندوق.</p>
+      <button class="primary full">حفظ الرصيد</button></form>`);
+    $('#setBalance').onsubmit = async e => {
+      e.preventDefault();
+      const form = e.target;
+      const fields = Object.fromEntries(new FormData(form));
+      const amount = Number(fields.amount);
+      if (!confirm(`تحديد رصيد ${state.name} لشهر ${month} بمبلغ ${payMoney(amount)} ${fields.side==='due'?'له':'عليه'}؟`)) return;
+      form.querySelector('button').disabled = true;
+      try {
+        await api('/api/employees/'+encodeURIComponent(id)+'/balances',{method:'POST',body:JSON.stringify({...fields,month,amount,expected:state.remaining})});
+        closeModal();
+        await loadEmployees();
+        toast('تم تحديث الرصيد وترحيله');
+      } catch(error) { toast(error.message); }
+      finally { form.querySelector('button').disabled = false; }
+    };
+  } catch(error) { toast(error.message); }
+});

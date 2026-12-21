@@ -1,4 +1,4 @@
-import { alerts, documents, validExpiry, documentNames, payroll } from './employee-records.js';
+import { alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
 import express from 'express';
 import helmet from 'helmet';
@@ -669,12 +669,14 @@ app.delete('/api/safe/transactions/:id', auth, admin, (req, res) => {
 app.get('/api/employees', auth, admin, (req, res) => {
   const data = readData();
   const month = String(req.query.month || today().slice(0, 7));
+  if (!validMonth(month)) return res.status(400).json({ error: 'الشهر غير صالح' });
   const currentDate = today();
   const employees = data.employees.filter(e => e.active).map(employee => {
-    const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
-    const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
+    const statement = payroll(data, employee, month, currentDate.slice(0,7));
     const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
-    return { ...employee, documents: documents(employee, currentDate), loginUsername: loginUser?.username || '', month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
+    return { ...employee, documents: documents(employee, currentDate), loginUsername: loginUser?.username || '',
+      month, deductions:statement.deductionsTotal, paid:statement.paid, remaining:statement.remaining,
+      carry:statement.carry, due:statement.due, owed:statement.owed };
   });
   res.json(employees);
 });
@@ -736,6 +738,10 @@ app.put('/api/employees/:id', auth, admin, (req, res) => {
   if (!Number.isFinite(salary) || salary < 0) return res.status(400).json({ error: 'الراتب غير صالح' });
   if (!SHIFT_TIME.test(shiftStart) || !SHIFT_TIME.test(shiftEnd)) return res.status(400).json({ error: 'حدد وقت بداية الدوام ونهايته' });
   employee.name = name;
+  if (Number(employee.salary) !== salary) {
+    employee.initialSalary ??= employee.salary;
+    (employee.salaryHistory ??= {})[today().slice(0,7)] = salary;
+  }
   employee.salary = salary;
   employee.shiftStart = shiftStart;
   employee.shiftEnd = shiftEnd;
@@ -803,11 +809,30 @@ app.get('/api/employees/:id/details', auth, admin, (req, res) => {
   const employee = data.employees.find(e => e.id === req.params.id);
   if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
   const month = String(req.query.month || today().slice(0, 7));
-  const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month);
-  const deliveries = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month);
-  const deductionsTotal = deductions.reduce((sum, d) => sum + Number(d.amount), 0);
-  const paid = deliveries.reduce((sum, p) => sum + Number(p.amount), 0);
-  res.json({ ...employee, month, deductions, deliveries, deductionsTotal, paid, remaining: Number(employee.salary) - deductionsTotal - paid });
+  if (!validMonth(month)) return res.status(400).json({ error: 'الشهر غير صالح' });
+  const statement = payroll(data, employee, month, today().slice(0,7));
+  const matches = row => row.employeeId === employee.id && row.month === month;
+  res.json({ ...employee, ...statement, deductions:data.employeeDeductions.filter(matches),
+    deliveries:data.payrollDeliveries.filter(matches) });
+});
+
+app.post('/api/employees/:id/balances', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.active && e.id === req.params.id);
+  if (!employee) return res.status(404).json({error:'العامل غير موجود'});
+  const {month,date,side,amount,expected} = req.body || {};
+  if (!validMonth(month) || !date || !validExpiry(date) || !['due','owed'].includes(side)
+      || !Number.isFinite(amount) || amount < 0 || amount > 99999999 || Math.round(amount*100)/100 !== amount)
+    return res.status(400).json({error:'راجع الشهر والتاريخ والمبلغ'});
+  const current = payroll(data, employee, month, today().slice(0,7));
+  if (expected !== current.remaining) return res.status(409).json({error:'تغيّر الرصيد. حدّث البيانات وراجع المبلغ قبل الحفظ'});
+  const delta = Math.round(amount*100)*(side === 'due' ? 1 : -1) - Math.round(current.remaining*100);
+  if (!delta && data.payrollBalances?.some(b=>b.employeeId===employee.id && b.month===month))
+    return res.status(409).json({error:'الرصيد مسجل بالفعل'});
+  (data.payrollBalances ??= []).push({id:uid('balance'),employeeId:employee.id,month,date,side,amount,delta,
+    userId:req.user.id,createdAt:new Date().toISOString()});
+  writeData(data);
+  res.json(payroll(data,employee,month,today().slice(0,7)));
 });
 
 app.get('/api/payroll/me', auth, workerOnly, (req, res) => {
@@ -817,7 +842,7 @@ app.get('/api/payroll/me', auth, workerOnly, (req, res) => {
   const month = req.query.month ?? today().slice(0, 7);
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     return res.status(400).json({ error: 'اختر شهرًا صحيحًا' });
-  res.set('Cache-Control', 'private, no-store').json(payroll(data, linked.employee, month));
+  res.set('Cache-Control', 'private, no-store').json(payroll(data, linked.employee, month, today().slice(0,7)));
 });
 
 app.get('/api/document-status', auth, (req, res) => {
@@ -987,15 +1012,14 @@ app.post('/api/employees/:id/payroll-deliveries', auth, admin, (req, res) => {
   const paymentMethod = String(req.body.paymentMethod || 'cash');
   if (!['cash', 'transfer'].includes(paymentMethod)) return res.status(400).json({ error: 'اختر طريقة تسليم صحيحة' });
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
-  const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
-  const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
-  const remaining = Number(employee.salary) - deductions - paid;
+  if (!validMonth(month) || Math.round(amount*100)/100 !== amount) return res.status(400).json({error:'راجع الشهر والمبلغ'});
+  const {due:remaining} = payroll(data, employee, month, today().slice(0,7));
   if (amount > remaining) return res.status(400).json({ error: `المبلغ أكبر من الراتب المتبقي (${remaining} ر.س)` });
   if (paymentMethod === 'cash') {
     const safeCash = getSafeCash(data);
     if (amount > safeCash) return res.status(400).json({ error: `رصيد الصندوق غير كافٍ (${safeCash} ر.س)` });
   }
-  const delivery = { id: uid('p'), employeeId: employee.id, employeeName: employee.name, month, amount, paymentMethod, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
+  const delivery = { id: uid('p'), carryForward:true, employeeId: employee.id, employeeName: employee.name, month, amount, paymentMethod, date: req.body.date || today(), note: String(req.body.note || '').trim(), createdAt: new Date().toISOString() };
   data.payrollDeliveries.push(delivery);
   if (paymentMethod === 'cash') {
     data.safeTransactions.push({ id: uid('t'), type: 'withdrawal', amount, storeId: null, date: delivery.date, destination: 'رواتب العمال', note: `راتب ${employee.name} - ${month}${delivery.note ? ` - ${delivery.note}` : ''}`, recipient: employee.name, employeeId: employee.id, payrollDeliveryId: delivery.id, userId: req.user.id, createdAt: new Date().toISOString() });
@@ -1051,6 +1075,14 @@ app.get('/api/reports/monthly', auth, (req, res) => {
 ensureData();
 app.get('/health', (req, res) => res.json({ ok: true, database: pgPool ? 'postgresql' : 'json' }));
 await initDatabaseStorage();
+function startPayrollTracking() {
+  const data = readData();
+  if (!data.payrollStartMonth) {
+    data.payrollStartMonth = today().slice(0,7);
+    writeData(data);
+  }
+}
+startPayrollTracking();
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
 });

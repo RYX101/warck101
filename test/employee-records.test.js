@@ -26,3 +26,41 @@ test('worker payroll excludes other employees, other months, photos and private 
  assert.equal(result.remaining,939.45);
  assert.equal(JSON.stringify(result).includes('private'),false);
 });
+
+test('manual November closing and December wages remain separate and roll forward once',()=>{
+ const emp={id:'e',salary:2000};
+ const data={payrollStartMonth:'2026-12',employeeDeductions:[],payrollDeliveries:[],
+   payrollBalances:[{employeeId:'e',month:'2026-11',date:'2026-12-21',side:'due',amount:1000,delta:-100000}]};
+ const get=month=>payroll(data,emp,month,'2026-12');
+ assert.equal(get('2026-11').due,1000);
+ assert.equal(get('2026-12').remaining,3000);
+ assert.deepEqual(get('2026-12').breakdown,[{month:'2026-12',amount:2000},{month:'2026-11',amount:1000}]);
+ data.payrollDeliveries.push({employeeId:'e',month:'2026-12',amount:400});
+ assert.equal(get('2027-01').carry,2600);
+ assert.equal(get('2026-12').breakdown[1].amount,600);
+ data.payrollDeliveries.push({employeeId:'e',month:'2026-12',amount:2600});
+ assert.equal(get('2027-01').carry,0);
+ assert.deepEqual(get('2026-12').breakdown,[]);
+});
+test('partial salary carries through a year change, including retroactive payment corrections',()=>{
+ const emp={id:'e',salary:2100};
+ const data={payrollStartMonth:'2026-12',employeeDeductions:[],payrollDeliveries:[{employeeId:'e',month:'2026-12',amount:1000}]};
+ assert.equal(payroll(data,emp,'2026-12').due,1100);
+ assert.equal(payroll(data,emp,'2027-01').carry,1100);
+ assert.equal(payroll(data,emp,'2027-01').remaining,3200);
+ data.payrollDeliveries.pop();
+ assert.equal(payroll(data,emp,'2027-01').remaining,4200);
+ emp.initialSalary=2100;emp.salaryHistory={'2027-01':2500};emp.salary=2500;
+ assert.equal(payroll(data,emp,'2027-01').remaining,4600);
+});
+test('debt reduces the next salary, with halalas and no unrelated wages',()=>{
+ const emp={id:'e',salary:2100};
+ const data={payrollStartMonth:'2026-12',employeeDeductions:[],payrollDeliveries:[],payrollBalances:[
+ {employeeId:'e',month:'2026-11',side:'owed',amount:250.25,delta:-235025},
+ {employeeId:'someone-else',month:'2026-11',side:'due',amount:500,delta:50000}]};
+ assert.equal(payroll(data,emp,'2026-11').owed,250.25);
+ const dec=payroll(data,emp,'2026-12');
+ assert.equal(dec.carry,-250.25);
+ assert.equal(dec.due,1849.75);
+ assert.deepEqual(dec.breakdown,[{month:'2026-12',amount:1849.75}]);
+});
