@@ -366,13 +366,3 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .pay-row strong{flex-shrink:0}
 .pay-row:nth-child(5){background:#eef6e8;color:#235a18;border-radius:10px;padding:11px}
 @media(max-width:520px){.expiry-form{grid-template-columns:1fr}.document-tile{font-size:13px;padding:9px}}
-
-.balance-pair{margin:12px 0 4px}
-.balance-pair>div{background:#e9f6e7;color:#215d28;text-align:center;border-radius:15px;padding:12px 6px;font-size:14px}
-.debt-note{width:fit-content;max-width:100%;margin:6px auto 12px;padding:5px 12px;border-radius:12px;background:#fff0e5;color:#8b3c0b;font-size:12px;overflow-wrap:anywhere}.debt-note strong{margin-inline-start:5px}
-.balance-pair strong{display:block;margin-top:6px;font-size:18px;overflow-wrap:anywhere}
-.edit-balance{width:100%;min-height:44px}
-.balance-history{border:1px solid var(--line);border-radius:13px;margin:12px 0;padding:12px;font-size:14px}
-.balance-history summary{cursor:pointer;font-weight:bold}
-.balance-history small{line-height:1.6}
-.pay-breakdown{display:block;margin:6px 0 14px;color:#536554;font-size:13px;line-height:1.8;text-align:center}
