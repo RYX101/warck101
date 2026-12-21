@@ -289,6 +289,7 @@ function captureWorkerAttendancePhoto() {
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
   workerAttendanceStores = state.stores || [];
+  loadMyOrders(state.attendance?.storeId);
   $('#workerName').textContent = state.employee.name;
   $('#workerAvatar').textContent = state.employee.name.slice(0, 1);
   if (hasUsableImageSource(state.employee.photo)) {
@@ -418,7 +419,7 @@ function switchView(name) {
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $$('.view').forEach((view) => view.classList.remove('active'));
   $(`#${name}View`).classList.add('active');
-  $('#viewTitle').textContent = { supply: 'توريد البضائع', dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
+  $('#viewTitle').textContent = { orders: 'الطلبات', supply: 'توريد البضائع', dashboard: 'لوحة المتابعة', stores: 'المحلات', safe: 'الصندوق', reports: 'التقارير اليومية', employees: 'العمال والرواتب', users: 'المستخدمون والصلاحيات' }[name];
   const loaders = {
     dashboard: () => loadDashboard(),
     stores: () => loadStores(true),
@@ -427,6 +428,7 @@ function switchView(name) {
     users: loadUsers,
     employees: loadEmployees
   };
+  if (name === 'orders') return loadOrders();
   if (name === "supply") return loadSupply().catch(error => toast(error.message));
   if (loaders[name]) refreshViewIfNeeded(name, loaders[name]);
 }
@@ -1230,3 +1232,98 @@ $('#deliveryForm').onsubmit = async event => {
   } catch (error) { toast(error.message); }
   finally { sendingDelivery = false; updateDelivery(); }
 };
+
+let mineVersion = 0;
+async function loadMyOrders(preferredStore) {
+  const version = ++mineVersion;
+  const select = $('#orderStore');
+  const submit = $('#orderForm button');
+  try {
+    const { items, orders } = await api('/api/orders/mine');
+    if (version !== mineVersion) return;
+    const previous = select.value || preferredStore;
+    select.innerHTML = (workerAttendanceStores.length === 1 ? '' : '<option value="">اختر المحل</option>') +
+      workerAttendanceStores.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+    if (workerAttendanceStores.some(s => s.id === previous)) select.value = previous;
+    const quantities = new Map($$('#orderItems input').map(i => [i.dataset.item, i.value]));
+    $('#orderItems').innerHTML = items.map(item => `
+      <label class="order-row"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
+        <input type="number" data-item="${escapeHtml(item.id)}" min="0" max="99999.999"
+          step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
+      </label>`).join('') || '<p>لا توجد أصناف متاحة حاليًا</p>';
+    for (const input of $$('#orderItems input')) input.value = quantities.get(input.dataset.item) || '';
+    submit.disabled = !items.length || !workerAttendanceStores.length;
+    $('#myOrders').innerHTML = orders.map(o => `
+      <details class="employee-fold"><summary>${escapeHtml(o.storeName)} · ${escapeHtml(o.date)}
+      <span>${o.delivered ? 'تم التنزيل' : 'قيد الانتظار'}</span></summary>
+      ${o.lines.map(l => `<div class="order-row">${escapeHtml(l.name)} · ${l.qty / 1000} ${escapeHtml(l.unit)}</div>`).join('')}</details>`).join('') || 'لم ترسل أي طلب بعد';
+  } catch (error) { toast(error.message); }
+}
+
+$('#refreshMine').onclick = () => loadMyOrders();
+$('#orderForm').onsubmit = async event => {
+  event.preventDefault();
+  const submit = $('#orderForm button');
+  if (submit.disabled) return;
+  const lines = $$('#orderItems input').filter(i => Number(i.value) > 0)
+    .map(i => ({ id: i.dataset.item, qty: Math.round(Number(i.value) * 1000) }));
+  if (!lines.length) return toast('أدخل كمية صنف واحد على الأقل');
+  submit.disabled = true;
+  try {
+    await api('/api/orders', { method:'POST', body:JSON.stringify({ storeId:$('#orderStore').value, lines }) });
+    for (const input of $$('#orderItems input')) input.value = '';
+    toast('تم إرسال الطلب للمدير');
+    await loadMyOrders();
+  } catch (error) { toast(error.message); }
+  finally { submit.disabled = false; }
+};
+
+function orderCard(order) {
+  const total = order.lines.reduce((sum, line) => sum + line.total, 0);
+  return `<article class="panel order-card">
+    <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
+      <small>${escapeHtml(order.date)}</small></div>
+    ${order.lines.map(line => `<div class="order-row">
+      <div><strong>${escapeHtml(line.name)}</strong><small>${line.qty / 1000} ${escapeHtml(line.unit)} × ${supplyMoney(line.cents)}</small></div>
+      <strong>${supplyMoney(line.total)}</strong></div>`).join('')}
+    <div class="order-row"><strong>الإجمالي ${supplyMoney(total)}</strong>
+      ${order.delivered ? `<small>تم التنزيل ${escapeHtml(order.delivered)}</small>` :
+        `<button class="primary" data-deliver="${escapeHtml(order.id)}">تنزيل البضاعة</button>`}</div>
+  </article>`;
+}
+
+let ordersVersion = 0;
+async function loadOrders() {
+  const version = ++ordersVersion;
+  try {
+    const { orders, summary } = await api('/api/orders');
+    if (version !== ordersVersion) return;
+    const pending = orders.filter(o => !o.delivered);
+    $('#ordersList').innerHTML = pending.map(orderCard).join('') || '<div class="panel empty">لا توجد طلبات بانتظار التنزيل</div>';
+    $('#completedOrders').innerHTML = orders.filter(o => o.delivered).map(orderCard).join('') || '<p class="empty">لا توجد طلبات منزّلة</p>';
+    $('#ordersSummary').innerHTML = summary.map(row => `
+      <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${row.qty / 1000} ${escapeHtml(row.unit)}</strong>
+        <small>${row.stores.map(escapeHtml).join('، ')}</small></div>
+        <strong>عدد المحلات ${row.stores.length}</strong></div>`).join('') || '<p class="empty">لا توجد أصناف مطلوبة</p>';
+    for (const button of $$('#ordersList button')) {
+      const order = pending.find(o => o.id === button.dataset.deliver);
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const result = await api('/api/orders/' + order.id + '/deliver', {
+            method:'POST', body:JSON.stringify({ prices:order.lines.map(l => l.cents) })
+          });
+          $('#balanceMonth').value = result.date.slice(0, 7);
+          viewRefreshTimes.delete('stores');
+          toast('تم تنزيل البضاعة في رصيد ' + order.storeName);
+          await Promise.all([loadOrders(), loadBalances()]);
+        } catch (error) {
+          toast(error.message);
+          button.disabled = false;
+          await loadOrders();
+        }
+      };
+    }
+  } catch (error) { toast(error.message); }
+}
+$('#refreshOrders').onclick = loadOrders;

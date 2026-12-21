@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerOrders, registerSupply } from '../supply.js';
+
+test('worker requests, unique store totals, manager pricing and one-time delivery', () => {
+  const data = {
+    stores: ['a','b','c'].map(id => ({ id, name:id, active:true })),
+    supplyItems: [{ id:'m', name:'مانجو', unit:'كيلو', cents:500 }]
+  };
+  const routes = new Map();
+  const app = {};
+  for (const method of ['get','post','put']) {
+    app[method] = (path, auth, role, handle) => {
+      assert.equal(auth,'auth');
+      routes.set(method + path,{role,handle});
+    };
+  }
+  let counter = 0;
+  const deps = { auth:'auth', admin:'admin', workerOnly:'worker', today:()=> '2026-12-21',
+    uid:()=>String(++counter), readData:()=>data, writeData:()=>{},
+    getWorkerEmployee:(_,id)=>({ employee:{ id, name:'worker'+id, storeIds:[id] } }) };
+  registerOrders(app,deps);
+  registerSupply(app,deps);
+  function call(path,role,user,body,status=200) {
+    const route = routes.get(path);
+    assert.equal(route.role,role);
+    let actual = 200, output;
+    route.handle({user:{id:user},params:{id:'1'},body,query:{}},{
+      status(value){actual=value;return this;},json(value){output=value;}
+    });
+    assert.equal(actual,status);
+    return output;
+  }
+  const send = (user,storeId,status=201) => call('post/api/orders','worker',user,{
+    storeId,worker:'fake',lines:[{id:'m',qty:1500,cents:1}]
+  },status);
+  const list = () => call('get/api/orders','admin','manager');
+  const balances = () => call('get/api/supply/balances','admin','manager');
+  send('a','b',403);
+  send('a','a');
+  send('a','a');
+  send('b','b');
+  const mine = call('get/api/orders/mine','worker','a');
+  assert.equal(mine.orders.length,2);
+  assert.equal(JSON.stringify(mine).includes('cents'),false);
+  assert.equal(list().orders[0].worker,'workerb');
+  assert.equal(list().summary[0].stores.length,2);
+  assert.equal(list().summary[0].qty,4500);
+  assert.equal(balances()[0].total,0);
+  data.supplyItems[0].cents = 600;
+  const deliver = (price,status) => call('post/api/orders/:id/deliver','admin','manager',
+    {prices:[price],storeId:'c'},status);
+  deliver(500,409);
+  deliver(600,200);
+  deliver(600,409);
+  assert.equal(data.deliveries.length,1);
+  assert.deepEqual(balances().map(s=>s.total),[900,0,0]);
+  assert.equal(list().summary[0].qty,3000);
+  assert.equal(list().summary[0].stores.length,2);
+  data.supplyItems[0].cents = 800;
+  assert.equal(list().orders.find(o=>o.delivered).lines[0].total,900);
+});

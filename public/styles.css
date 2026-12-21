@@ -252,3 +252,23 @@ body{font-family:Tahoma,Arial,sans-serif;color:#152033}
   .staff-controls button{font-size:13px;padding:0 2px}
   .staff-settings .danger-button{grid-column:1/-1}
 }
+
+.sidebar nav:has([data-view="orders"]) .nav-item.admin-only{grid-column:span 3}
+.worker-orders{margin-top:16px;padding:18px}
+.worker-orders .toolbar{margin-top:0}
+.worker-orders .employee-fold,.order-card,#ordersList{margin-bottom:12px}
+.order-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;overflow-wrap:anywhere}
+.order-row+.order-row{border-top:1px solid var(--line)}
+.order-row small{color:var(--muted)}
+.order-row div small{display:block;margin-top:5px}
+.order-row>strong:last-child,.order-row button,.order-row>small{flex-shrink:0}
+.order-row input{width:96px;padding:10px;border:1px solid #cad5df;border-radius:10px;font:inherit}
+#orderItems .order-row{padding-inline:0}
+.order-card .order-row:first-child{background:#f1f9ed;color:var(--navy)}
+.order-card .order-row:last-child{flex-wrap:wrap}
+#ordersSummary .order-row>strong{color:var(--navy);background:#eef8ee;padding:8px;border-radius:12px}
+@media(max-width:600px){
+  .order-row{font-size:13px;padding:12px;gap:6px}
+  .order-card button{padding-inline:10px}
+  .sidebar nav:has([data-view="orders"]) .nav-item.admin-only{font-size:11px;overflow-wrap:anywhere}
+}

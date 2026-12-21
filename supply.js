@@ -39,21 +39,9 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const data = readData();
     if (!data.stores.some(s => s.active && s.id === storeId) || !Array.isArray(lines) || !lines.length)
       return res.status(400).json({ error: 'اختر المحل والأصناف' });
-    const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
-    const entries = [];
-    for (const line of lines) {
-      const item = catalog.get(line?.id);
-      if (!item) return res.status(400).json({ error: 'صنف مكرر أو غير موجود' });
-      catalog.delete(item.id);
-      if (line.cents !== item.cents)
-        return res.status(409).json({ error: 'تغير السعر، حدّث الصفحة وراجع التوريد' });
-      // Quantities are thousandths of the unit. Round each delivery line to halalas.
-      const qty = line.qty;
-      if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 ||
-          (item.unit !== 'كيلو' && qty % 1000) || !Number.isSafeInteger(qty * item.cents))
-        return res.status(400).json({ error: 'كمية غير صالحة، الكسور للكيلو فقط' });
-      entries.push({ id: item.id, qty, cents: item.cents, total: Math.round(qty * item.cents / 1000) });
-    }
+    const result = priceLines(data, lines, true);
+    if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    const entries = result.entries;
     const delivery = { storeId, date: today(), userId: req.user.id, lines: entries };
     (data.deliveries ??= []).push(delivery);
     writeData(data);
@@ -81,5 +69,95 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
       }
     }
     res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows.values()] })));
+  });
+}
+
+function priceLines(data, lines, checkPrice = false) {
+  if (!Array.isArray(lines) || !lines.length) return { error: "اختر صنفًا واحدًا على الأقل" };
+  const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
+  const entries = [];
+  for (const line of lines) {
+    const item = catalog.get(line?.id);
+    if (!item) return { error: 'صنف مكرر أو غير موجود' };
+    catalog.delete(item.id);
+    if (checkPrice && line.cents !== item.cents)
+      return { status: 409, error: 'تغير السعر، حدّث الصفحة وراجع التوريد' };
+    // Quantities are thousandths of the unit. Round each delivery line to halalas.
+    const qty = line.qty;
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 ||
+        (item.unit !== 'كيلو' && qty % 1000) || !Number.isSafeInteger(qty * item.cents))
+      return { error: 'كمية غير صالحة، الكسور للكيلو فقط' };
+    entries.push({ id: item.id, qty, cents: item.cents, total: Math.round(qty * item.cents / 1000) });
+  }
+  return { entries };
+}
+
+export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee, readData, writeData, today, uid }) {
+  app.get('/api/orders/mine', auth, workerOnly, (req, res) => {
+    const data = readData();
+    const linked = getWorkerEmployee(data, req.user.id);
+    if (!linked) return res.status(403).json({ error: 'حساب العامل غير نشط' });
+    const items = (data.supplyItems || []).map(({ id, name, unit }) => ({ id, name, unit }));
+    const orders = (data.orders || []).filter(o => o.employeeId === linked.employee.id)
+      .slice(-10).reverse().map(({ storeName, date, delivered, lines }) => ({
+        storeName, date, delivered, lines: lines.map(({ name, unit, qty }) => ({ name, unit, qty }))
+      }));
+    res.json({ items, orders });
+  });
+
+  app.post('/api/orders', auth, workerOnly, (req, res) => {
+    const data = readData();
+    const linked = getWorkerEmployee(data, req.user.id);
+    const store = data.stores.find(s => s.active && s.id === req.body?.storeId);
+    if (!store || !linked?.employee.storeIds.includes(store.id))
+      return res.status(403).json({ error: 'اختر محلًا من محلاتك المسجلة' });
+    const result = priceLines(data, req.body.lines);
+    if (result.error) return res.status(400).json({ error: result.error });
+    const catalog = new Map(data.supplyItems.map(i => [i.id, i]));
+    const lines = result.entries.map(({ id, qty }) => {
+      const { name, unit } = catalog.get(id);
+      return { id, name, unit, qty };
+    });
+    const order = { id: uid('order'), date: today(), employeeId: linked.employee.id,
+      worker: linked.employee.name, storeId: store.id, storeName: store.name, lines };
+    (data.orders ??= []).push(order);
+    writeData(data);
+    res.status(201).json({ id: order.id });
+  });
+
+  app.get('/api/orders', auth, admin, (req, res) => {
+    const data = readData();
+    const summary = new Map();
+    const orders = (data.orders || []).slice().reverse().map(order => {
+      if (order.delivered) return order;
+      const lines = order.lines.map(line => {
+        const row = summary.get(line.id) || { name: line.name, unit: line.unit, qty: 0, stores: new Map() };
+        row.qty += line.qty;
+        row.stores.set(order.storeId, order.storeName);
+        summary.set(line.id, row);
+        const item = data.supplyItems.find(i => i.id === line.id);
+        return { ...line, cents: item.cents, total: Math.round(line.qty * item.cents / 1000) };
+      });
+      return { ...order, lines };
+    });
+    res.json({ orders, summary: [...summary.values()].map(row => ({ ...row, stores: [...row.stores.values()] })) });
+  });
+
+  app.post('/api/orders/:id/deliver', auth, admin, (req, res) => {
+    const data = readData();
+    const order = data.orders?.find(o => o.id === req.params.id);
+    if (!order) return res.status(404).json({ error: 'الطلب غير موجود' });
+    if (order.delivered) return res.status(409).json({ error: 'تم تنزيل هذا الطلب مسبقًا' });
+    if (!data.stores.some(s => s.active && s.id === order.storeId))
+      return res.status(409).json({ error: 'المحل غير نشط' });
+    const lines = order.lines.map((line, i) => ({ ...line, cents: req.body?.prices?.[i] }));
+    const result = priceLines(data, lines, true);
+    if (result.error) return res.status(result.status || 400).json({ error: result.error });
+    order.delivered = today();
+    order.lines = order.lines.map((line, i) => ({ ...line, ...result.entries[i] }));
+    (data.deliveries ??= []).push({ orderId: order.id, storeId: order.storeId,
+      date: order.delivered, userId: req.user.id, lines: result.entries });
+    writeData(data);
+    res.json({ date: order.delivered });
   });
 }

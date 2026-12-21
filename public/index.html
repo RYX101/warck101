@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=staff1">
+  <link rel="stylesheet" href="/styles.css?v=orders1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -27,6 +27,7 @@
         <button class="nav-item admin-only" data-view="employees"><span>👥</span>العمال والرواتب</button>
         <button class="nav-item admin-only" data-view="users"><span>⚙️</span>المستخدمون والصلاحيات</button>
         <button class="nav-item admin-only" data-view="supply"><span>📦</span>توريد البضائع</button>
+        <button class="nav-item admin-only" data-view="orders"><span>📋</span>الطلبات</button>
       </nav>
       </div>
       <section id="dashboardView" class="view active">
@@ -46,6 +47,13 @@
           <div class="toolbar"><h3>رصيد البضائع المورّدة</h3><label>الشهر <input id="balanceMonth" class="date-input" type="month"></label></div>
           <div id="balances"></div>
         </div>
+      </section>
+      <section id="ordersView" class="view">
+        <div class="toolbar"><h3>طلبات العمال</h3><button class="secondary" id="refreshOrders">تحديث الطلبات</button></div>
+        <div id="ordersList"></div>
+        <details class="panel supply-balance"><summary>الطلبات المنزّلة</summary><div id="completedOrders"></div></details>
+        <h3>ملخص الطلبات بانتظار التنزيل</h3>
+        <div id="ordersSummary" class="panel"></div>
       </section>
       <section id="supplyView" class="view">
         <h3>إضافة صنف</h3>
@@ -85,6 +93,16 @@
       </form>
       <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
     </section>
+    <section class="panel worker-orders">
+      <div class="toolbar"><h3>طلب بضائع</h3><button class="secondary" id="refreshMine">تحديث</button></div>
+      <form id="orderForm">
+        <label class="field">المحل<select id="orderStore" required></select></label>
+        <p class="muted">أدخل كمية كل صنف تحتاجه واترك الباقي فارغًا.</p>
+        <div id="orderItems"></div>
+        <button class="primary full" disabled>إرسال الطلب</button>
+      </form>
+      <h3>آخر طلباتي</h3><div id="myOrders"></div>
+    </section>
     <button id="workerLogoutBtn" class="secondary full" type="button" style="margin-top:12px">تسجيل الخروج</button>
   </div>
 
@@ -94,6 +112,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=staff1"></script>
+  <script src="/app.js?v=orders1"></script>
 </body>
 </html>
