@@ -1,16 +1,32 @@
 {
   "id": "/",
-  "name": "فيتامين دي لإدارة المحلات",
-  "short_name": "فيتامين دي",
+  "name": "فيتامين دي للعصائر",
+  "short_name": "فيتامين دي للعصائر",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#286b19",
-  "background_color": "#fff4e8",
+  "theme_color": "#f47c00",
+  "background_color": "#fff8f0",
   "icons": [
-    {"src": "/assets/icons/app-icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "/assets/icons/app-icon-512.png", "sizes": "512x512", "type": "image/png"}
+    {
+      "src": "/assets/icons/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
