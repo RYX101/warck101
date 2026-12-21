@@ -18,7 +18,7 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   let counter = 0;
   const deps = { auth:'auth', admin:'admin', workerOnly:'worker', today:()=> '2026-12-21',
     uid:()=>String(++counter), readData:()=>data, writeData:()=>{},
-    getWorkerEmployee:(_,id)=>({ employee:{ id, name:'worker'+id, storeIds:[id] } }) };
+    getWorkerEmployee:(_,id)=>({ employee:{ id, name:'worker'+id, storeIds:id === 'multi' ? ['a','b'] : [id] } }) };
   registerOrders(app,deps);
   registerSupply(app,deps);
   function call(path,role,user,body,status=200) {
@@ -37,9 +37,9 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   const list = () => call('get/api/orders','admin','manager');
   const balances = () => call('get/api/supply/balances','admin','manager');
   send('a','b',403);
-  send('a','a');
-  send('a','a');
-  send('b','b');
+  send('a');
+  send('a');
+  send('b');
   const mine = call('get/api/orders/mine','worker','a');
   assert.equal(mine.orders.length,2);
   assert.equal(JSON.stringify(mine).includes('cents'),false);
@@ -61,4 +61,11 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   assert.equal(list().summary[0].stores.length,2);
   data.supplyItems[0].cents = 800;
   assert.equal(list().orders.find(o=>o.delivered).lines[0].total,900);
+  send('none',undefined,403);
+  send('multi',undefined,409);
+  data.attendance = [{employeeId:'multi',storeId:'b',checkInAt:'2026-12-21T07:00:00Z'}];
+  send('multi');
+  assert.equal(list().orders[0].storeId,'b');
+  data.attendance[0].checkOutAt='2026-12-21T15:00:00Z';
+  send('multi',undefined,409);
 });

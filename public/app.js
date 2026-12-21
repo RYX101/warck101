@@ -280,7 +280,7 @@ function captureWorkerAttendancePhoto() {
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
   workerAttendanceStores = state.stores || [];
-  loadMyOrders(state.attendance?.storeId);
+  loadMyOrders();
   $('#workerName').textContent = state.employee.name;
   $('#workerAvatar').textContent = state.employee.name.slice(0, 1);
   if (hasUsableImageSource(state.employee.photo)) {
@@ -1214,17 +1214,12 @@ $('#deliveryForm').onsubmit = async event => {
 };
 
 let mineVersion = 0;
-async function loadMyOrders(preferredStore) {
+async function loadMyOrders() {
   const version = ++mineVersion;
-  const select = $('#orderStore');
   const submit = $('#orderForm button');
   try {
     const { items, orders } = await api('/api/orders/mine');
     if (version !== mineVersion) return;
-    const previous = select.value || preferredStore;
-    select.innerHTML = (workerAttendanceStores.length === 1 ? '' : '<option value="">اختر المحل</option>') +
-      workerAttendanceStores.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
-    if (workerAttendanceStores.some(s => s.id === previous)) select.value = previous;
     const selected = new Set($$('#orderItems input:checked').map(i => i.dataset.item));
     $('#orderItems').innerHTML = items.map(item => `
       <label class="order-row"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
@@ -1247,7 +1242,7 @@ $('#orderForm').onsubmit = async event => {
   if (!lines.length) return toast('اختر صنفًا واحدًا على الأقل');
   submit.disabled = true;
   try {
-    await api('/api/orders', { method:'POST', body:JSON.stringify({ storeId:$('#orderStore').value, lines }) });
+    await api('/api/orders', { method:'POST', body:JSON.stringify({ lines }) });
     for (const input of $$('#orderItems input')) input.checked = false;
     toast('تم إرسال الطلب للمدير');
     await loadMyOrders();

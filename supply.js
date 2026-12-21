@@ -108,10 +108,17 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
   app.post('/api/orders', auth, workerOnly, (req, res) => {
     const data = readData();
     const linked = getWorkerEmployee(data, req.user.id);
-    const store = data.stores.find(s => s.active && s.id === req.body?.storeId);
-    if (!store || !linked?.employee.storeIds.includes(store.id))
-      return res.status(403).json({ error: 'اختر محلًا من محلاتك المسجلة' });
-    const requested = req.body.lines;
+    const stores = data.stores.filter(s => s.active && linked?.employee.storeIds.includes(s.id));
+    if (!stores.length) return res.status(403).json({ error: 'لا يوجد محل مرتبط بحسابك. تواصل مع المدير.' });
+    let store = stores[0];
+    if (stores.length > 1) {
+      const shift = data.attendance?.find(r => r.employeeId === linked.employee.id && r.checkInAt && !r.checkOutAt);
+      store = stores.find(s => s.id === shift?.storeId);
+      if (!store) return res.status(409).json({ error: 'سجّل حضورك أولًا لتحديد محل الطلب تلقائيًا.' });
+    }
+    if (req.body?.storeId && req.body.storeId !== store.id)
+      return res.status(403).json({ error: 'المحل لا يطابق محل الدوام. حدّث الصفحة.' });
+    const requested = req.body?.lines;
     if (!Array.isArray(requested) || !requested.length)
       return res.status(400).json({ error: 'اختر صنفًا واحدًا على الأقل' });
     const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
