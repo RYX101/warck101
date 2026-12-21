@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
+import { workerDebts, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
 import express from 'express';
 import helmet from 'helmet';
@@ -833,6 +833,56 @@ app.delete('/api/employees/:id', auth, admin, (req, res) => {
   writeData(data); res.json({ ok: true });
 });
 
+app.post('/api/employees/:id/debts', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.active && e.id === req.params.id);
+  if (!employee) return res.status(404).json({error:'العامل غير موجود'});
+  const {amount, reason, photo = ''} = req.body || {};
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 99999999 || Math.round(amount*100)/100 !== amount)
+    return res.status(400).json({error:'أدخل مبلغًا صحيحًا أكبر من صفر'});
+  if (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500)
+    return res.status(400).json({error:'اكتب سبب المبلغ في حدود ٥٠٠ حرف'});
+  if (typeof photo !== 'string' || photo.length > 4000000 || (photo && !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo)))
+    return res.status(400).json({error:'صورة التوثيق غير صالحة أو كبيرة جدًا'});
+  (data.workerDebts ??= []).push({id:uid('debt'),employeeId:employee.id,amount,reason:reason.trim(),
+    date:today(),photo,userId:req.user.id,createdAt:new Date().toISOString()});
+  writeData(data);
+  res.status(201).json(workerDebts(data,employee.id,true));
+});
+
+app.get('/api/employees/:id/debts/:debtId/photo', auth, admin, (req,res) => {
+  const debt = readData().workerDebts?.find(d => d.id === req.params.debtId && d.employeeId === req.params.id);
+  if (!debt?.photo) return res.status(404).json({error:'الصورة غير موجودة'});
+  res.set('Cache-Control','private, no-store').type('image/jpeg').send(Buffer.from(debt.photo.split(',')[1],'base64'));
+});
+
+app.post('/api/employees/:id/debts/:debtId/settle', auth, admin, (req,res) => {
+  const data = readData();
+  const debt = data.workerDebts?.find(d => d.id === req.params.debtId && d.employeeId === req.params.id);
+  if (!debt) return res.status(404).json({error:'المبلغ غير موجود'});
+  const current = workerDebts(data,debt.employeeId).debts.find(d=>d.id===debt.id);
+  const {method,amount,expected,month} = req.body || {};
+  if (!current || current.amount !== expected) return res.status(409).json({error:'تغيّر المتبقي، حدّث الصفحة قبل السداد'});
+  if (!['salary','manual','waiver'].includes(method) || !Number.isFinite(amount) || amount <= 0 ||
+      amount > current.amount || Math.round(amount*100)/100 !== amount)
+    return res.status(400).json({error:'اختر طريقة السداد وأدخل مبلغًا لا يتجاوز المتبقي'});
+  const employee = data.employees.find(e=>e.active && e.id===debt.employeeId);
+  if (!employee) return res.status(404).json({error:'العامل غير موجود'});
+  const payment = {id:uid('settlement'),method,amount,date:today(),userId:req.user.id,createdAt:new Date().toISOString()};
+  if (method === 'salary') {
+    if (!validMonth(month)) return res.status(400).json({error:'اختر شهر الراتب'});
+    if (payroll(data,employee,month).remaining < amount)
+      return res.status(400).json({error:'المبلغ أكبر من المتبقي من الراتب، اختر مبلغًا أقل'});
+    payment.month = month;
+    data.employeeDeductions.push({id:uid('d'),employeeId:employee.id,month,amount,date:payment.date,
+      description:'سداد من الراتب · '+debt.reason,settlementId:payment.id,createdAt:payment.createdAt});
+  }
+  (debt.payments ??= []).push(payment);
+  if (amount === current.amount) debt.settledAt = payment.createdAt;
+  writeData(data);
+  res.json(workerDebts(data,debt.employeeId,true));
+});
+
 app.get('/api/employees/:id/details', auth, admin, (req, res) => {
   const data = readData();
   const employee = data.employees.find(e => e.id === req.params.id);
@@ -841,7 +891,7 @@ app.get('/api/employees/:id/details', auth, admin, (req, res) => {
   if (!validMonth(month)) return res.status(400).json({ error: 'الشهر غير صالح' });
   const statement = payroll(data, employee, month);
   const matches = row => row.employeeId === employee.id && row.month === month;
-  res.json({ ...employee, ...statement, deductions:data.employeeDeductions.filter(matches),
+  res.set('Cache-Control','private, no-store').json({ ...employee, ...statement, ...workerDebts(data,employee.id,true), deductions:data.employeeDeductions.filter(matches),
     deliveries:data.payrollDeliveries.filter(matches) });
 });
 
@@ -852,7 +902,7 @@ app.get('/api/payroll/me', auth, workerOnly, (req, res) => {
   const month = req.query.month ?? today().slice(0, 7);
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     return res.status(400).json({ error: 'اختر شهرًا صحيحًا' });
-  res.set('Cache-Control', 'private, no-store').json(payroll(data, linked.employee, month));
+  res.set('Cache-Control', 'private, no-store').json({...payroll(data, linked.employee, month), ...workerDebts(data,linked.employee.id)});
 });
 
 app.get('/api/document-status', auth, (req, res) => {
@@ -998,6 +1048,7 @@ app.put('/api/employee-deductions/:id', auth, admin, (req, res) => {
   const data = readData();
   const deduction = data.employeeDeductions.find(d => d.id === req.params.id);
   if (!deduction) return res.status(404).json({ error: 'الخصم غير موجود' });
+  if (deduction.settlementId) return res.status(409).json({error:'الخصم مرتبط بسداد مسجّل'});
   const amount = Number(req.body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'الخصم يجب أن يكون رقماً أكبر من صفر' });
   if (!String(req.body.description || '').trim()) return res.status(400).json({ error: 'سبب الخصم مطلوب' });
@@ -1014,6 +1065,7 @@ app.delete('/api/employee-deductions/:id', auth, admin, (req, res) => {
   const data = readData();
   const index = data.employeeDeductions.findIndex(d => d.id === req.params.id);
   if (index === -1) return res.status(404).json({ error: 'الخصم غير موجود' });
+  if (data.employeeDeductions[index].settlementId) return res.status(409).json({error:'الخصم مرتبط بسداد مسجّل'});
   data.employeeDeductions.splice(index, 1); writeData(data); res.json({ ok: true });
 });
 

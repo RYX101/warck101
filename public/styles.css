@@ -372,3 +372,12 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .pack-fields [hidden]{display:none}
 .pack-fields small{flex-basis:100%;color:#356134}
 .supply-balance .pack-info{display:block;color:#36613d;font-weight:600;margin-top:4px;white-space:nowrap}
+.staff-debts{margin-top:14px;border-top:1px solid #e5ebef;font-size:.92rem}
+.debt-header,.debt-entry{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-block:10px}
+.debt-header{justify-content:space-between}
+.debt-entry{border-bottom:1px solid #e5ebef}
+.debt-entry span{flex:1 1 120px;overflow-wrap:anywhere;white-space:pre-wrap}
+.debt-entry small{display:block;color:#626e80}
+.staff-debts button.secondary{font-size:.85rem;padding:7px 10px}
+.debt-proof{display:block;width:100%;max-height:72vh;object-fit:contain}
+#addDebt textarea{width:100%;border:1px solid #d8e2ec;border-radius:10px;padding:10px;font:inherit}

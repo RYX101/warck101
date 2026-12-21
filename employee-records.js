@@ -49,3 +49,24 @@ export function payroll(data, employee, month) {
     deductions: deductions.map(({date,amount,description}) => ({date,amount,description})),
     deliveries: deliveries.map(({date,amount,paymentMethod}) => ({date,amount,paymentMethod})) };
 }
+
+// Outstanding amounts are independent of payroll periods and wage deductions.
+export function workerDebts(data, employeeId, manager = false) {
+  const records = (data.workerDebts || []).filter(d => d.employeeId === employeeId);
+  const debts = [], settlements = [];
+  let total = 0;
+  for (const d of records) {
+    let balance = Math.round(d.amount*100);
+    for (const payment of d.payments || []) {
+      balance -= Math.round(payment.amount*100);
+      const {date,amount,method,month} = payment;
+      settlements.push({date,amount,method,month,reason:d.reason,createdAt:payment.createdAt});
+    }
+    if (d.settledAt || balance <= 0) continue;
+    total += balance;
+    debts.push({id:d.id,date:d.date,reason:d.reason,original:d.amount,amount:balance/100,
+      ...(manager ? {hasPhoto:!!d.photo} : {})});
+  }
+  settlements.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  return {owed:total/100, debts:debts.reverse(), settlements};
+}

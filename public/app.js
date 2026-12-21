@@ -579,7 +579,7 @@ async function loadEmployees() {
   setupTransfer(employees, stores);
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
-    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${payMoney(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
+    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${payMoney(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td>${d.settlementId ? "سداد مسجّل" : `<button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button>`}</td></tr>`).join('');
     const deliveryRows = details.deliveries.map(p => `<tr><td>${payMoney(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
     const branchNames = (employee.storeIds || []).map(id => stores.find(store => store.id === id)?.name).filter(Boolean);
     const photoZoom = Number(employee.photoZoom || 1);
@@ -640,6 +640,7 @@ async function loadEmployees() {
         </div>
         <button class="primary" ${details.remaining > 0 ? '' : 'disabled'} onclick="openPayrollDelivery('${id}')">تسليم راتب</button>
         ${deliveryRows ? `<details class="employee-fold"><summary>إدارة الدفعات</summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows}</tbody></table></div></details>` : ''}
+        <div class="staff-debts" data-worker="${id}">${debtList(details,id)}</div>
       </section>
     </article>`;
   }));
@@ -1489,6 +1490,7 @@ async function loadStatement() {
       `<div class="pay-row"><span>${name}</span><strong>${supplyMoney(Math.round(amount*100))}</strong></div>`).join('') +
       (statement.deductions.length ? `<details><summary>الخصومات · ${payMoney(statement.deductionsTotal)}</summary>${statement.deductions.map(d =>
         `<div class="pay-row">${escapeHtml(d.description)}<strong>${payMoney(d.amount)}</strong></div>`).join('')}</details>` : '');
+    if (statement.debts?.length || statement.settlements?.length) box.insertAdjacentHTML('beforeend',debtList(statement));
   } catch(error) { if(version===statementVersion) box.textContent = error.message; }
 }
 $('#salaryDetails').ontoggle = event => {
@@ -1499,3 +1501,92 @@ $('#salaryDetails').ontoggle = event => {
 function payMoney(value) {
   return supplyMoney(Math.round(Number(value) * 100));
 }
+
+const settlementLabels = {salary:'من الراتب',manual:'استلام يدوي',waiver:'إعفاء'};
+function debtList(state, workerId) {
+  const debts = state.debts || [];
+  return `<div class="debt-header">
+    <strong>${workerId ? 'إجمالي المتبقي على العامل' : 'إجمالي المتبقي عليك'} · ${payMoney(state.owed || 0)}</strong>
+    ${workerId ? '<button class="secondary" type="button" data-add-debt>＋ إضافة مبلغ</button>' : ''}</div>
+    ${debts.length ? '<small class="muted">لا تُخصم هذه المبالغ من الراتب تلقائيًا.</small>' : ''}
+    ${debts.map(d=>`<div class="debt-entry">
+      <div><strong>${payMoney(d.amount)}</strong><small>${escapeHtml(d.date)}</small></div>
+      <span>${escapeHtml(d.reason)}</span>
+      ${d.original > d.amount ? `<small>من أصل ${payMoney(d.original)}</small>` : ''}
+      ${workerId && d.hasPhoto ? `<button type="button" class="secondary" data-proof="${escapeHtml(d.id)}">عرض الصورة</button>` : ''}
+      ${workerId ? `<button type="button" class="secondary" data-settle="${escapeHtml(d.id)}" data-amount="${d.amount}">سداد</button>` : ''}
+    </div>`).join('')}
+    ${state.settlements?.length ? `<details class="employee-fold"><summary>سجل السداد والإعفاء</summary>
+      ${state.settlements.map(p=>`<div class="debt-entry"><strong>${payMoney(p.amount)}</strong>
+        <span>${escapeHtml(p.reason)}</span><small>${settlementLabels[p.method]} ${escapeHtml(p.month || '')} · ${escapeHtml(p.date)}</small></div>`).join('')}</details>` : ''}`;
+}
+
+$('#employeesContent').addEventListener('click', async event => {
+  const button = event.target.closest('.staff-debts button');
+  if (!button) return;
+  const box = button.closest('.staff-debts');
+  const worker = box.dataset.worker;
+  const path = '/api/employees/' + encodeURIComponent(worker) + '/debts';
+  if (button.dataset.proof) {
+    openModal('صورة التوثيق',`<img class="debt-proof" alt="صورة التوثيق" src="${path}/${encodeURIComponent(button.dataset.proof)}/photo">`);
+    return;
+  }
+  if (button.dataset.settle) {
+    const row = button.closest('.debt-entry');
+    const expected = Number(button.dataset.amount);
+    const reason = row.querySelector('span').textContent;
+    const month = $('#employeesMonth').value || today.slice(0,7);
+    openModal('سداد مبلغ على العامل',`<form class="form-grid" id="settleDebt">
+      <strong class="full">${escapeHtml(reason)} · المتبقي ${payMoney(expected)}</strong>
+      <label class="field full">طريقة السداد<select name="methodKey" required><option value="">اختر طريقة السداد</option>
+      <option value="salary">من راتب ${month}</option><option value="manual">استلام يدوي</option><option value="waiver">إعفاء</option></select></label>
+      <label class="field full">المبلغ كاملًا أو جزء منه<input name="amount" type="number" min="0.01" max="${expected}" step="0.01" required value="${expected}"></label>
+      <small id="settleHint" class="full muted"></small><button class="primary full">تأكيد</button></form>`);
+    const form = $('#settleDebt');
+    const hints = {salary:'يُسجّل خصم على راتب '+month,manual:'يُسجّل استلامك للمبلغ دون تعديل الراتب أو رصيد الصندوق.',waiver:'يسقط المبلغ دون استلام نقدي أو خصم من الراتب.'};
+    form.elements.methodKey.onchange = () => { $('#settleHint').textContent = hints[form.elements.methodKey.value] || ''; };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const method = form.elements.methodKey.value;
+      const amount = Number(form.elements.amount.value);
+      const submit = form.querySelector('button');
+      if (submit.disabled || !confirm(`تأكيد ${settlementLabels[method]} بمبلغ ${payMoney(amount)} عن «${reason}»؟\n${hints[method]}`)) return;
+      submit.disabled = true;
+      try {
+        const result = await api(path+'/'+encodeURIComponent(button.dataset.settle)+'/settle',{method:'POST',body:JSON.stringify({method,amount,expected,month})});
+        box.innerHTML = debtList(result,worker);
+        if (form.isConnected) closeModal();
+        toast('تم حفظ العملية');
+        await loadEmployees();
+      } catch(error) { toast(error.message); }
+      finally { submit.disabled = false; }
+    };
+    return;
+  }
+  openModal('إضافة مبلغ على العامل',`<form id="addDebt" class="form-grid">
+    <label class="field full">المبلغ بالريال<input name="amount" type="number" required min="0.01" step="0.01" max="99999999"></label>
+    <label class="field full">سبب المبلغ (إلزامي)<textarea name="reason" required maxlength="500" rows="3" placeholder="مثال، سلفة نقدية"></textarea></label>
+    <label class="field full">صورة للتوثيق (اختيارية)<input name="photo" type="file" accept="image/*"></label>
+    <small class="full muted">يظهر المبلغ والسبب للعامل. الصورة للمدير فقط. لا يُخصم المبلغ من الراتب.</small>
+    <button class="primary full">حفظ المبلغ</button></form>`);
+  $('#addDebt').onsubmit = async e => {
+    e.preventDefault();
+    const form = e.target;
+    const fields = new FormData(form);
+    const reason = fields.get('reason').trim();
+    if (!reason) return toast('اكتب سبب المبلغ');
+    const file = fields.get('photo');
+    const submit = form.querySelector('button');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const photo = file?.size ? await readEmployeePhoto(file) : '';
+      const result = await api(path,{method:'POST',body:JSON.stringify({amount:Number(fields.get('amount')),reason,photo})});
+      if (form.isConnected) closeModal();
+      const current = document.querySelector('.staff-debts[data-worker="'+CSS.escape(worker)+'"]');
+      if (current) current.innerHTML = debtList(result,worker);
+      toast('تمت إضافة المبلغ');
+    } catch(error) { toast(error.message); }
+    finally { submit.disabled = false; }
+  };
+});

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {alerts,documents,payroll,validExpiry} from '../employee-records.js';
+import {workerDebts,alerts,documents,payroll,validExpiry} from '../employee-records.js';
 
 test('calendar reminder clamps short months and crosses year boundaries',()=>{
  const e={active:true,expiry:{iqama:'2027-03-31',healthCard:'2027-01-20'}};
@@ -47,4 +47,30 @@ test('one-time salary additions are scoped to the employee and month',()=>{
  assert.equal(payroll(data,employee,'2027-01').salary,2100);
  assert.equal(payroll(data,{...employee,id:'other'},'2026-12').salary,2100);
  assert.equal(employee.salary,2100);
+});
+
+test('each debt remains separate until settled, private to its worker and outside payroll',()=>{
+ const record={id:'one',amount:50.25,employeeId:'a',reason:'سلفة',date:'2026-12-05',photo:'private'};
+ const data={employeeDeductions:[],payrollDeliveries:[],workerDebts:[
+   record,{...record,id:'two',amount:10.10,reason:'نقل'},
+   {...record,id:'three',employeeId:'b'},{...record,id:'four',settledAt:'2026-12-10'}]};
+ const summary=workerDebts(data,'a');
+ assert.equal(summary.owed,60.35);
+ assert.deepEqual(summary.debts.map(d=>d.reason),['نقل','سلفة']);
+ assert.equal(JSON.stringify(summary).includes('private'),false);
+ assert.equal(workerDebts(data,'a',true).debts[0].hasPhoto,true);
+ record.settledAt='2026-12-21';
+ assert.equal(workerDebts(data,'a').owed,10.10);
+ assert.equal(payroll(data,{id:'a',salary:2100},'2026-12').remaining,2100);
+});
+
+test('partial repayment and waiver reduce only the selected outstanding balance',()=>{
+ const entry={employeeId:'a',amount:100.25,reason:'سلفة',id:'x',payments:[
+   {amount:10.25,method:'manual',createdAt:'2026-12-20'},
+   {amount:30,method:'salary',month:'2026-12',createdAt:'2026-12-21'},
+   {amount:10,method:'waiver',createdAt:'2026-12-22'}]};
+ const result=workerDebts({workerDebts:[entry,{employeeId:'a',amount:5.75,id:'y'}]},'a');
+ assert.equal(result.owed,55.75);
+ assert.equal(result.debts.find(d=>d.id==='x').amount,50);
+ assert.deepEqual(result.settlements.map(s=>s.method),['waiver','salary','manual']);
 });
