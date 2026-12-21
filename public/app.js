@@ -1159,8 +1159,8 @@ async function loadBalances() {
     output.innerHTML = stores.map(store => `
       <details class="panel supply-balance">
         <summary>${escapeHtml(store.name)} · ${escapeHtml(store.code)} <strong>${supplyMoney(store.total)}</strong></summary>
-        ${store.rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>الصنف</th><th>الوحدة</th><th>الكمية</th><th>القيمة</th></tr></thead>
-          <tbody>${store.rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${row.unit}</td><td>${row.qty / 1000}</td><td>${supplyMoney(row.total)}</td></tr>`).join('')}</tbody></table></div>`
+        ${store.rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>الصنف</th><th>الكمية والوحدة</th><th>القيمة</th></tr></thead>
+          <tbody>${store.rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.displayQuantity || (row.qty / 1000 + " " + row.unit))}</td><td>${supplyMoney(row.total)}</td></tr>`).join('')}</tbody></table></div>`
           : '<p class="empty">لم تُورّد بضائع لهذا المحل خلال الشهر</p>'}
       </details>`).join('') || 'لا توجد محلات مسجلة';
   } catch (error) {
@@ -1183,8 +1183,8 @@ function renderCatalog() {
   const quantities = new Map($$('#catalog input').map(input => [input.id, input.value]));
   $('#catalog').innerHTML = supplyItems.map(item => `
     <div class="panel supply-line">
-      <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${supplyMoney(item.cents)} / ${item.unit}</small></label>
-      <button type="button" class="secondary" data-price="${item.id}">تعديل السعر</button>
+      <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
+      <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
       <input id="${item.id}" type="number" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
       <output></output>
     </div>`).join('') || '<div class="panel empty">أضف أول صنف لبدء التوريد</div>';
@@ -1208,15 +1208,41 @@ function updateDelivery() {
   return lines;
 }
 
+function packFields(box, unit, pack) {
+  const choices = [...$('#itemForm select[name="unit"]').options].map(o=>o.value).filter(u=>u!==unit);
+  box.innerHTML = `<label class="field">تجميع الرصيد إلى (اختياري)<select>
+    <option value="">بدون تجميع</option>${choices.map(u=>`<option ${u===pack?.unit?'selected':''}>${u}</option>`).join('')}
+    </select></label><label class="field"><span></span><input type="number" min="2" max="99999" step="1" placeholder="مثال، 20" value="${pack?.size ?? ''}"></label><small></small>`;
+  const select = box.querySelector('select'), count = box.querySelector('input');
+  function update() {
+    count.disabled = count.parentElement.hidden = !select.value;
+    count.required = !!select.value;
+    box.querySelector('span').textContent = 'كم ' + unit + ' في كل ' + select.value + '؟';
+    box.querySelector('small').textContent = select.value && count.validity.valid
+      ? `كل ${count.value} ${unit} تظهر في رصيد المحل كـ ١ ${select.value}، والسعر يبقى لكل ${unit}.` : '';
+  }
+  select.onchange = count.oninput = update;
+  update();
+}
+function readPack(box) {
+  const unit = box.querySelector('select').value;
+  return unit ? {unit, size:Number(box.querySelector('input').value)} : null;
+}
+const baseUnit = $('#itemForm select[name="unit"]');
+baseUnit.onchange = () => packFields($('#newPack'), baseUnit.value);
+baseUnit.onchange();
+
 $('#itemForm').onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
   const body = Object.fromEntries(new FormData(form));
   body.cents = Math.round(Number(body.price) * 100);
+  body.pack = readPack($('#newPack'));
   try {
     const item = await api('/api/supply/items', { method: 'POST', body: JSON.stringify(body) });
     supplyItems.push(item);
     form.reset();
+    baseUnit.onchange();
     renderCatalog();
     toast('تم حفظ الصنف');
   } catch (error) { toast(error.message); }
@@ -1225,18 +1251,20 @@ $('#itemForm').onsubmit = async event => {
 $('#catalog').onclick = event => {
   const item = supplyItems.find(i => i.id === event.target.dataset.price);
   if (!item) return;
-  openModal('تعديل سعر الوحدة', `<form id="priceForm"><label class="field">${escapeHtml(item.name)} / ${item.unit}
+  openModal('تعديل الصنف', `<form id="priceForm"><label class="field">${escapeHtml(item.name)} / ${item.unit}
     <input type="number" required min="0.01" max="999999.99" step="0.01" value="${item.cents / 100}"></label>
-    <p>يسري السعر الجديد على التوريدات القادمة فقط.</p><button class="primary">حفظ السعر</button></form>`);
+    <div class="pack-fields" id="editPack"></div>
+    <p>التجميع يشمل الأرصدة السابقة. السعر الجديد يسري على التوريدات القادمة فقط.</p><button class="primary">حفظ التعديل</button></form>`);
+  packFields($('#editPack'),item.unit,item.pack);
   $('#priceForm').onsubmit = async e => {
     e.preventDefault();
     const cents = Math.round(Number($('#priceForm input').value) * 100);
     try {
-      await api('/api/supply/items/' + item.id, { method: 'PUT', body: JSON.stringify({ cents }) });
-      item.cents = cents;
+      const saved = await api('/api/supply/items/' + item.id, { method: 'PUT', body: JSON.stringify({ cents, pack:readPack($('#editPack')) }) });
+      supplyItems[supplyItems.indexOf(item)] = saved;
       closeModal();
       renderCatalog();
-      toast('تم تعديل السعر');
+      toast('تم تعديل الصنف');
     } catch (error) { toast(error.message); }
   };
 };

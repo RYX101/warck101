@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerSupply } from '../supply.js';
 
-test('monthly deliveries preserve prices, units and store separation', () => {
+function setup() {
   let date = '2026-12-01';
   const data = { stores: ['a','b'].map(id => ({ id, name:id, active:true })) };
   const routes = {};
@@ -24,6 +24,10 @@ test('monthly deliveries preserve prices, units and store separation', () => {
     assert.ok(response);
     return response;
   }
+  return {request, changeMonth: value => {date=value;}};
+}
+test('monthly deliveries preserve prices, units and store separation', () => {
+  const {request,changeMonth} = setup();
   const carton = { name:'برتقال', unit:'كرتون', cents:1050 };
   request('post','/items',carton,201);
   request('post','/items',carton,409);
@@ -36,7 +40,7 @@ test('monthly deliveries preserve prices, units and store separation', () => {
   request('put','/items/:id',{cents:2000});
   send([line],409);
   send([{...line,cents:2000}]);
-  date='2027-01-01';
+  changeMonth('2027-01-01');
   send([{...line,cents:2000}]);
   const [a,b] = request('get','/balances');
   assert.equal(a.rows.length,2);
@@ -44,4 +48,28 @@ test('monthly deliveries preserve prices, units and store separation', () => {
   assert.equal(a.rows[0].total,6100);
   assert.equal(a.total,6475);
   assert.equal(b.total,0);
+});
+
+test('pack display sums across deliveries and keeps the remainder and actual cost',()=>{
+  const {request}=setup();
+  const pack={unit:'كرتون',size:20};
+  const cups={name:'كاسات',unit:'شدة',cents:150,pack};
+  for (const invalid of [{...pack,size:0},{...pack,size:1.5},{...pack,unit:'شدة'}])
+    request('post','/items',{...cups,pack:invalid},400);
+  request('post','/items',cups,201);
+  const send=(qty,cents=150)=>request('post','',{storeId:'a',lines:[{id:'0',qty:qty*1000,cents}]},201);
+  const row=()=>request('get','/balances')[0].rows[0];
+  send(12);
+  assert.equal(row().displayQuantity,undefined);
+  send(8);
+  assert.equal(row().displayQuantity,'1 كرتون');
+  request('put','/items/:id',{cents:200});
+  send(23,200);
+  assert.equal(row().displayQuantity,'2 كرتون و3 شدة');
+  assert.equal(row().total,7600);
+  request('put','/items/:id',{cents:200,pack:null});
+  assert.equal(row().displayQuantity,undefined);
+  assert.equal(row().qty,43000);
+  request('put','/items/:id',{cents:200,pack});
+  assert.equal(row().displayQuantity,'2 كرتون و3 شدة');
 });

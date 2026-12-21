@@ -1,5 +1,18 @@
 const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة'];
 
+function validPack(pack, unit) {
+  return pack == null || (units.includes(pack.unit) && pack.unit !== unit &&
+    Number.isSafeInteger(pack.size) && pack.size >= 2 && pack.size <= 99999);
+}
+
+function displayBalance(row, pack) {
+  if (!pack || row.qty < pack.size * 1000) return row;
+  const size = pack.size * 1000;
+  const full = Math.floor(row.qty / size);
+  const rest = (row.qty % size) / 1000;
+  return { ...row, displayQuantity: full + ' ' + pack.unit + (rest ? ' و' + rest + ' ' + row.unit : '') };
+}
+
 function validPrice(value) {
   return Number.isSafeInteger(value) && value > 0 && value <= 99999999;
 }
@@ -19,6 +32,8 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     if (items.some(i => i.name.toLowerCase() === label.toLowerCase() && i.unit === unit))
       return res.status(409).json({ error: 'الصنف مسجل بهذه الوحدة مسبقًا' });
     const item = { id: uid('item'), name: label, unit, cents };
+    if (!validPack(req.body.pack, unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
+    if (req.body.pack) item.pack = {unit:req.body.pack.unit, size:req.body.pack.size};
     items.push(item);
     writeData(data);
     res.status(201).json(item);
@@ -29,6 +44,10 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const item = data.supplyItems?.find(i => i.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'الصنف غير موجود' });
     if (!validPrice(req.body?.cents)) return res.status(400).json({ error: 'السعر غير صالح' });
+    const { pack } = req.body;
+    if (!validPack(pack, item.unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
+    if (pack === null) delete item.pack;
+    else if (pack) item.pack = {unit:pack.unit, size:pack.size};
     item.cents = req.body.cents;
     writeData(data);
     res.json(item);
@@ -68,7 +87,7 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
         store.rows.set(line.id, row);
       }
     }
-    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows.values()] })));
+    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows].map(([id,row]) => displayBalance(row, catalog.get(id).pack)) })));
   });
 }
 
