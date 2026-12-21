@@ -73,3 +73,26 @@ test('pack display sums across deliveries and keeps the remainder and actual cos
   request('put','/items/:id',{cents:200,pack});
   assert.equal(row().displayQuantity,'2 كرتون و3 شدة');
 });
+
+test('edited items display capacity, protect existing deliveries and reject duplicates',()=>{
+  const {request}=setup();
+  const pack={unit:'كرتون',size:20};
+  request('post','/items',{name:'كاسات',unit:'شدة',pack,cents:200},201);
+  request('post','/items',{name:'أغطية',unit:'شدة',cents:400},201);
+  const rows=()=>request('get','/balances')[0].rows;
+  const send=(unit,qty,cents,status=201)=>request('post','',{storeId:'a',lines:[{id:'0',unit,qty,cents}]},status);
+  send('شدة',25000,200);
+  assert.equal(rows()[0].packInfo,'كل كرتون = 20 شدة');
+  request('put','/items/:id',{name:' أغطية ',cents:300},409);
+  request('put','/items/:id',{name:'  ',cents:300},400);
+  request('put','/items/:id',{name:'كاسات كبيرة',unit:'حبة',pack:{unit:'شدة',size:10},cents:100});
+  send('شدة',1000,100,409);
+  send('حبة',12000,100);
+  const [prior,current]=rows();
+  assert.equal(prior.name,'كاسات كبيرة');
+  assert.equal(prior.displayQuantity,'1 كرتون و5 شدة');
+  assert.equal(prior.packInfo,'كل كرتون = 20 شدة');
+  assert.equal(prior.total,5000);
+  assert.equal(current.packInfo,'كل شدة = 10 حبة');
+  assert.equal(current.displayQuantity,'1 شدة و2 حبة');
+});

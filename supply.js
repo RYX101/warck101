@@ -6,7 +6,9 @@ function validPack(pack, unit) {
 }
 
 function displayBalance(row, pack) {
-  if (!pack || row.qty < pack.size * 1000) return row;
+  if (!pack) return row;
+  row.packInfo = 'كل ' + pack.unit + ' = ' + pack.size + ' ' + row.unit;
+  if (row.qty < pack.size * 1000) return row;
   const size = pack.size * 1000;
   const full = Math.floor(row.qty / size);
   const rest = (row.qty % size) / 1000;
@@ -44,8 +46,28 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const item = data.supplyItems?.find(i => i.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'الصنف غير موجود' });
     if (!validPrice(req.body?.cents)) return res.status(400).json({ error: 'السعر غير صالح' });
-    const { pack } = req.body;
-    if (!validPack(pack, item.unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
+    const { name = item.name, unit = item.unit, pack = item.pack } = req.body;
+    const label = typeof name === 'string' && name.trim().replace(/\s+/g, ' ');
+    if (!label || label.length > 100 || !units.includes(unit))
+      return res.status(400).json({error:'راجع اسم الصنف والوحدة'});
+    if (data.supplyItems.some(i => i.id !== item.id && i.unit === unit && i.name.toLowerCase() === label.toLowerCase()))
+      return res.status(409).json({error:'الصنف مسجل بهذه الوحدة مسبقًا'});
+    if (!validPack(pack, unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
+    const pending = (data.orders || []).filter(o => !o.delivered).flatMap(o => o.lines).filter(l => l.id === item.id);
+    if (unit !== item.unit) {
+      if (pending.length) return res.status(409).json({error:'أكمل الطلبات المعلقة لهذا الصنف قبل تغيير وحدته'});
+      // Preserve quantities already delivered in the old unit.
+      for (const delivery of data.deliveries || []) {
+        for (const line of delivery.lines) {
+          if (line.id !== item.id || line.unit) continue;
+          line.unit = item.unit;
+          if (item.pack) line.pack = item.pack;
+        }
+      }
+    }
+    for (const line of pending) line.name = label;
+    item.name = label;
+    item.unit = unit;
     if (pack === null) delete item.pack;
     else if (pack) item.pack = {unit:pack.unit, size:pack.size};
     item.cents = req.body.cents;
@@ -79,15 +101,18 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
       const store = stores.get(delivery.storeId);
       if (!store || delivery.date.slice(0, 7) !== month) continue;
       for (const line of delivery.lines) {
-        const { name, unit } = catalog.get(line.id);
-        const row = store.rows.get(line.id) || { name, unit, qty: 0, total: 0 };
+        const item = catalog.get(line.id);
+        const unit = line.unit || item.unit;
+        const key = line.id + ':' + unit;
+        const pack = unit === item.unit ? item.pack : line.pack;
+        const row = store.rows.get(key) || { name:item.name, unit, pack, qty: 0, total: 0 };
         row.qty += line.qty;
         row.total += line.total;
         store.total += line.total;
-        store.rows.set(line.id, row);
+        store.rows.set(key, row);
       }
     }
-    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows].map(([id,row]) => displayBalance(row, catalog.get(id).pack)) })));
+    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows.values()].map(({pack,...row}) => displayBalance(row, pack)) })));
   });
 }
 
@@ -99,6 +124,8 @@ function priceLines(data, lines, checkPrice = false) {
     const item = catalog.get(line?.id);
     if (!item) return { error: 'صنف مكرر أو غير موجود' };
     catalog.delete(item.id);
+    if (line.unit && line.unit !== item.unit)
+      return { status:409, error:'تغيرت الوحدة، حدّث الصفحة وراجع الكمية' };
     if (checkPrice && line.cents !== item.cents)
       return { status: 409, error: 'تغير السعر، حدّث الصفحة وراجع التوريد' };
     // Quantities are thousandths of the unit. Round each delivery line to halalas.
