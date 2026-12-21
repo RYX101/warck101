@@ -53,14 +53,38 @@ test('partial salary carries through a year change, including retroactive paymen
  emp.initialSalary=2100;emp.salaryHistory={'2027-01':2500};emp.salary=2500;
  assert.equal(payroll(data,emp,'2027-01').remaining,4600);
 });
-test('debt reduces the next salary, with halalas and no unrelated wages',()=>{
+test('manual debt stays separate from current and subsequent wages including legacy entries',()=>{
  const emp={id:'e',salary:2100};
  const data={payrollStartMonth:'2026-12',employeeDeductions:[],payrollDeliveries:[],payrollBalances:[
  {employeeId:'e',month:'2026-11',side:'owed',amount:250.25,delta:-235025},
  {employeeId:'someone-else',month:'2026-11',side:'due',amount:500,delta:50000}]};
  assert.equal(payroll(data,emp,'2026-11').owed,250.25);
  const dec=payroll(data,emp,'2026-12');
- assert.equal(dec.carry,-250.25);
- assert.equal(dec.due,1849.75);
- assert.deepEqual(dec.breakdown,[{month:'2026-12',amount:1849.75}]);
+ assert.equal(dec.carry,0);
+ assert.equal(dec.owed,250.25);
+ assert.equal(dec.due,2100);
+ assert.deepEqual(dec.breakdown,[{month:'2026-12',amount:2100}]);
+});
+test('only an explicit repayment reduces debt and is deducted once from wages',()=>{
+ const employee={id:'e',salary:2100};
+ const data={payrollStartMonth:'2026-12',employeeDeductions:[],payrollDeliveries:[],payrollBalances:[
+   {employeeId:'e',month:'2026-12',side:'owed',amount:500,delta:0},
+   {employeeId:'e',month:'2026-11',side:'due',amount:1000,delta:-110000}
+ ]};
+ const current=()=>payroll(data,employee,'2026-12');
+ assert.equal(current().due,3100);
+ assert.equal(current().owed,500);
+ data.employeeDeductions.push({employeeId:'e',month:'2026-12',amount:50});
+ assert.equal(current().due,3050);
+ assert.equal(current().owed,500);
+ const payment={employeeId:'e',month:'2026-12',amount:150.25,repayDebt:true};
+ data.employeeDeductions.push(payment);
+ assert.equal(current().due,2899.75);
+ assert.equal(current().owed,349.75);
+ assert.equal(payroll(data,employee,'2027-01').due,4999.75);
+ assert.equal(payroll(data,employee,'2027-01').owed,349.75);
+ payment.amount=501;
+ assert.throws(current,RangeError);
+ data.employeeDeductions.pop();
+ assert.equal(current().owed,500);
 });

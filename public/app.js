@@ -579,7 +579,7 @@ async function loadEmployees() {
   setupTransfer(employees, stores);
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
-    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
+    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}${d.repayDebt?' · سداد مديونية':''}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');
     const deliveryRows = details.deliveries.map(p => `<tr><td>${escapeHtml(p.date)}</td><td>${payMoney(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
     const branchNames = (employee.storeIds || []).map(id => stores.find(store => store.id === id)?.name).filter(Boolean);
     const photoZoom = Number(employee.photoZoom || 1);
@@ -994,7 +994,7 @@ $('#openEmployee').onclick = () => {
 };
 
 window.openDeduction = async (employeeId) => {
-  openModal('إضافة خصم على العامل', `<form id="deductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="deductionPhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ص</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">سبب الخصم<input name="description" required></label><label class="field full">صورة الخصم<input id="deductionPhotoFile" name="photoFile" type="file" accept="image/*" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ الخصم</button></div></form>`);
+  openModal('إضافة خصم على العامل', `<form id="deductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="deductionPhotoPreview" class="avatar" style="width:72px;height:72px;font-size:24px">ص</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">سبب الخصم<input name="description" required></label><label class="full"><input type="checkbox" name="repayDebt"> احتساب هذا الخصم سدادًا من المتبقي عليه</label><label class="field full">صورة الخصم<input id="deductionPhotoFile" name="photoFile" type="file" accept="image/*" required></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ الخصم</button></div></form>`);
   $('#deductionPhotoFile').onchange = event => {
     const file = event.target.files[0];
     if (!file) return;
@@ -1003,7 +1003,7 @@ window.openDeduction = async (employeeId) => {
     reader.onload = () => { $('#deductionPhotoPreview').innerHTML = `<img src="${reader.result}" alt="معاينة الخصم" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; };
     reader.readAsDataURL(file);
   };
-  $('#deductionForm').onsubmit = async event => { event.preventDefault(); const fields = new FormData(event.target); const photoFile = fields.get('photoFile'); if (!photoFile || !photoFile.size) { toast('صورة الخصم مطلوبة'); return; } const photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); }); const body = { amount: fields.get('amount'), date: fields.get('date'), description: fields.get('description'), month: $('#employeesMonth').value || today.slice(0,7), photo }; try { await api(`/api/employees/${employeeId}/deductions`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تسجيل الخصم'); } catch(error){toast(error.message)} };
+  $('#deductionForm').onsubmit = async event => { event.preventDefault(); const fields = new FormData(event.target); const photoFile = fields.get('photoFile'); if (!photoFile || !photoFile.size) { toast('صورة الخصم مطلوبة'); return; } const photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); }); const body = { repayDebt:fields.has('repayDebt'), amount: fields.get('amount'), date: fields.get('date'), description: fields.get('description'), month: $('#employeesMonth').value || today.slice(0,7), photo }; try { await api(`/api/employees/${employeeId}/deductions`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تسجيل الخصم'); } catch(error){toast(error.message)} };
 };
 
 window.editEmployee = async (employeeId) => {
@@ -1062,7 +1062,7 @@ window.editEmployee = async (employeeId) => {
 window.editDeduction = async (deductionId) => {
   try {
     const deduction = await api(`/api/employee-deductions/${deductionId}`);
-    openModal('تعديل الخصم', `<form id="editDeductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editDeductionPhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${deduction.photo ? `<img id="editDeductionPhotoImg" src="${deduction.photo}" alt="صورة الخصم" style="width:72px;height:72px;object-fit:cover">` : '<div class="avatar" style="width:72px;height:72px">ص</div>'}</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${deduction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${deduction.date}" required></label><label class="field full">سبب الخصم<input name="description" value="${escapeHtml(deduction.description)}" required></label><label class="field full">تغيير صورة الخصم<input id="editDeductionPhotoFile" name="photoFile" type="file" accept="image/*"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    openModal(deduction.repayDebt?'تعديل خصم سداد المديونية':'تعديل الخصم', `<form id="editDeductionForm"><div style="display:flex;justify-content:center;margin-bottom:12px"><div id="editDeductionPhotoPreview" style="width:72px;height:72px;border-radius:50%;overflow:hidden;background:#edf2f7">${deduction.photo ? `<img id="editDeductionPhotoImg" src="${deduction.photo}" alt="صورة الخصم" style="width:72px;height:72px;object-fit:cover">` : '<div class="avatar" style="width:72px;height:72px">ص</div>'}</div></div><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${deduction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${deduction.date}" required></label><label class="field full">سبب الخصم<input name="description" value="${escapeHtml(deduction.description)}" required></label><label class="field full">تغيير صورة الخصم<input id="editDeductionPhotoFile" name="photoFile" type="file" accept="image/*"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     $('#editDeductionPhotoFile').onchange = event => {
       const file = event.target.files[0]; if (!file) return;
       if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
@@ -1461,7 +1461,7 @@ async function loadStatement() {
       <strong>${supplyMoney(Math.round(Number(item.amount)*100))}</strong></div>`).join('');
     box.innerHTML = entries.map(([name,amount]) =>
       `<div class="pay-row"><span>${name}</span><strong>${supplyMoney(Math.round(amount*100))}</strong></div>`).join('') +
-      balanceSummary(statement) + balanceHistory(statement) + '<h4>تفاصيل الخصومات</h4>' + (rows(statement.deductions,d=>d.description) || 'لا توجد خصومات لهذا الشهر') +
+      balanceSummary(statement) + balanceHistory(statement) + '<h4>تفاصيل الخصومات</h4>' + (rows(statement.deductions,d=>d.description+(d.repayDebt?' · سداد مديونية':'')) || 'لا توجد خصومات لهذا الشهر') +
       '<h4>دفعات الراتب</h4>' + (rows(statement.deliveries,p=>p.paymentMethod==='transfer'?'تحويل':'كاش') || 'لا توجد دفعات لهذا الشهر');
   } catch(error) { if(version===statementVersion) box.textContent = error.message; }
 }
@@ -1490,14 +1490,14 @@ function balanceSummary(statement) {
     ${statement.adjustment ? `<div class="pay-row">تسوية يدوية · ${statement.adjustment > 0 ? "زيادة" : "تخفيض"}<strong>${payMoney(Math.abs(statement.adjustment))}</strong></div>` : ''}
     <div class="balance-pair">
       <div>متبقي له<strong>${payMoney(statement.due)}</strong></div>
-      <div>متبقي عليه<strong>${payMoney(statement.owed)}</strong></div>
-    </div>${payBreakdown(statement)}`;
+    </div>${payBreakdown(statement)}
+    <div class="debt-note">متبقي عليه <strong>${payMoney(statement.owed)}</strong></div>`;
 }
 function balanceHistory(statement) {
   return `<details class="balance-history"><summary>سجل الأرصدة بالشهور والتواريخ</summary>
     ${statement.history.slice().reverse().map(row=>`
       <div class="pay-row"><span>${row.month}<small>المرحّل من السابق · ${signedPay(row.carry)}</small></span>
-      <strong>${signedPay(row.remaining)}</strong></div>`).join('')}
+      <strong>${signedPay(row.remaining)}<small>عليه ${payMoney(row.owed)}</small></strong></div>`).join('')}
     ${statement.balances.length ? '<h4>الرصيد المحدد يدويًا عند كل تسوية</h4>' : ''}
     ${statement.balances.slice().reverse().map(b=>`
       <div class="pay-row"><span>شهر ${b.month}<small>بتاريخ ${b.date}</small></span>
@@ -1511,13 +1511,13 @@ $('#employeesContent').addEventListener('click', async event => {
   try {
     const state = await api('/api/employees/'+encodeURIComponent(id)+'/details?month='+month);
     openModal('تحديد الرصيد · '+state.name, `<form id="setBalance">
-      <p>راتب شهر <b>${month}</b> · الرصيد الحالي ${signedPay(state.remaining)}</p>
+      <p>راتب شهر <b>${month}</b> · له ${payMoney(state.due)} · عليه ${payMoney(state.owed)}</p>
       <div class="form-grid">
         <label class="field">نوع الرصيد<select name="side"><option value="due">متبقي له</option><option value="owed" ${state.remaining<0?'selected':''}>متبقي عليه</option></select></label>
         <label class="field">تاريخ التسوية<input type="date" name="date" required value="${today}"></label>
         <label class="field full">الرصيد النهائي بالريال<input type="number" name="amount" min="0" max="99999999" step="0.01" required placeholder="0.00"></label>
       </div>
-      <p class="muted">سيحلّ هذا المبلغ محل المتبقي الحالي لشهر ${month} ويُرحّل للشهر التالي. أدخل صفرًا لتصفير الرصيد. لا يتغيّر الصندوق.</p>
+      <p class="muted">المبلغ يحدّث الخانة المختارة فقط. «متبقي عليه» لا يخصم من الراتب تلقائيًا. أدخل صفرًا لتصفير الخانة.</p>
       <button class="primary full">حفظ الرصيد</button></form>`);
     $('#setBalance').onsubmit = async e => {
       e.preventDefault();
@@ -1527,10 +1527,10 @@ $('#employeesContent').addEventListener('click', async event => {
       if (!confirm(`تحديد رصيد ${state.name} لشهر ${month} بمبلغ ${payMoney(amount)} ${fields.side==='due'?'له':'عليه'}؟`)) return;
       form.querySelector('button').disabled = true;
       try {
-        await api('/api/employees/'+encodeURIComponent(id)+'/balances',{method:'POST',body:JSON.stringify({...fields,month,amount,expected:state.remaining})});
+        await api('/api/employees/'+encodeURIComponent(id)+'/balances',{method:'POST',body:JSON.stringify({...fields,month,amount,expected:fields.side==='owed'?state.owed:state.remaining})});
         closeModal();
         await loadEmployees();
-        toast('تم تحديث الرصيد وترحيله');
+        toast('تم تحديث الرصيد');
       } catch(error) { toast(error.message); }
       finally { form.querySelector('button').disabled = false; }
     };

@@ -1,4 +1,4 @@
-import { alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
+import { debtLedger, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
 import express from 'express';
 import helmet from 'helmet';
@@ -825,12 +825,13 @@ app.post('/api/employees/:id/balances', auth, admin, (req, res) => {
       || !Number.isFinite(amount) || amount < 0 || amount > 99999999 || Math.round(amount*100)/100 !== amount)
     return res.status(400).json({error:'راجع الشهر والتاريخ والمبلغ'});
   const current = payroll(data, employee, month, today().slice(0,7));
-  if (expected !== current.remaining) return res.status(409).json({error:'تغيّر الرصيد. حدّث البيانات وراجع المبلغ قبل الحفظ'});
-  const delta = Math.round(amount*100)*(side === 'due' ? 1 : -1) - Math.round(current.remaining*100);
-  if (!delta && data.payrollBalances?.some(b=>b.employeeId===employee.id && b.month===month))
+  if (expected !== (side === 'owed' ? current.owed : current.remaining)) return res.status(409).json({error:'تغيّر الرصيد. حدّث البيانات وراجع المبلغ قبل الحفظ'});
+  const delta = side === 'owed' ? 0 : Math.round(amount*100) - Math.round(current.remaining*100);
+  if (amount === expected && data.payrollBalances?.some(b=>b.employeeId===employee.id && b.month===month && b.side===side))
     return res.status(409).json({error:'الرصيد مسجل بالفعل'});
   (data.payrollBalances ??= []).push({id:uid('balance'),employeeId:employee.id,month,date,side,amount,delta,
     userId:req.user.id,createdAt:new Date().toISOString()});
+  if (side === 'owed' && !checkDebt(data,employee.id,res)) return;
   writeData(data);
   res.json(payroll(data,employee,month,today().slice(0,7)));
 });
@@ -959,6 +960,15 @@ app.get('/api/attendance/:id/photo/:kind', auth, (req, res) => {
   res.send(Buffer.from(match[2], 'base64'));
 });
 
+function checkDebt(data, employeeId, res) {
+  try { debtLedger(data, employeeId); return true; }
+  catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    res.status(400).json({error:error.message});
+    return false;
+  }
+}
+
 app.post('/api/employees/:id/deductions', auth, admin, (req, res) => {
   const data = readData();
   const employee = data.employees.find(e => e.id === req.params.id);
@@ -970,8 +980,12 @@ app.post('/api/employees/:id/deductions', auth, admin, (req, res) => {
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'الخصم يجب أن يكون رقماً أكبر من صفر' });
   if (!description) return res.status(400).json({ error: 'سبب الخصم مطلوب' });
   if (!photo) return res.status(400).json({ error: 'صورة الخصم مطلوبة' });
-  const deduction = { id: uid('d'), employeeId: employee.id, month, amount, description, photo, date: req.body.date || today(), createdAt: new Date().toISOString() };
-  data.employeeDeductions.push(deduction); writeData(data); res.status(201).json(deduction);
+  if (!validMonth(month) || Math.round(amount*100)/100 !== amount)
+    return res.status(400).json({ error: 'راجع الشهر والمبلغ' });
+  const deduction = { repayDebt:req.body.repayDebt===true, id: uid('d'), employeeId: employee.id, month, amount, description, photo, date: req.body.date || today(), createdAt: new Date().toISOString() };
+  data.employeeDeductions.push(deduction);
+  if (deduction.repayDebt && !checkDebt(data,employee.id,res)) return;
+  writeData(data); res.status(201).json(deduction);
 });
 
 app.get('/api/employee-deductions/:id', auth, admin, (req, res) => {
@@ -988,7 +1002,9 @@ app.put('/api/employee-deductions/:id', auth, admin, (req, res) => {
   const amount = Number(req.body.amount);
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'الخصم يجب أن يكون رقماً أكبر من صفر' });
   if (!String(req.body.description || '').trim()) return res.status(400).json({ error: 'سبب الخصم مطلوب' });
+  if (Math.round(amount*100)/100 !== amount) return res.status(400).json({error:'راجع المبلغ'});
   deduction.amount = amount;
+  if (deduction.repayDebt && !checkDebt(data,deduction.employeeId,res)) return;
   deduction.description = String(req.body.description).trim();
   deduction.date = req.body.date || deduction.date;
   if (typeof req.body.photo === 'string' && req.body.photo) deduction.photo = req.body.photo;
