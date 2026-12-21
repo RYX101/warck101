@@ -96,3 +96,17 @@ test('edited items display capacity, protect existing deliveries and reject dupl
   assert.equal(current.packInfo,'كل شدة = 10 حبة');
   assert.equal(current.displayQuantity,'1 شدة و2 حبة');
 });
+
+test('roll and half-carton units can be created, edited and delivered',()=>{
+  for (const unit of ['رول','نص كرتون']) {
+    const {request}=setup();
+    const item=request('post','/items',{name:'صنف',unit,cents:250},201);
+    assert.equal(item.unit,unit);
+    request('put','/items/:id',{unit,cents:300});
+    request('post','',{storeId:'a',lines:[{id:item.id,unit,qty:2000,cents:300}]},201);
+    const row=request('get','/balances')[0].rows[0];
+    assert.equal(row.unit,unit);
+    assert.equal(row.qty,2000);
+    assert.equal(row.total,600);
+  }
+});
