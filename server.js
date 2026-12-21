@@ -1,3 +1,4 @@
+import { alerts, documents, validExpiry, documentNames, payroll } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
 import express from 'express';
 import helmet from 'helmet';
@@ -243,7 +244,7 @@ app.get('/api/dashboard', auth, (req, res) => {
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
-  res.json({ date, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+  res.json({ date, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
 app.post('/api/stores', auth, admin, (req, res) => {
@@ -668,11 +669,12 @@ app.delete('/api/safe/transactions/:id', auth, admin, (req, res) => {
 app.get('/api/employees', auth, admin, (req, res) => {
   const data = readData();
   const month = String(req.query.month || today().slice(0, 7));
+  const currentDate = today();
   const employees = data.employees.filter(e => e.active).map(employee => {
     const deductions = data.employeeDeductions.filter(d => d.employeeId === employee.id && d.month === month).reduce((sum, d) => sum + Number(d.amount), 0);
     const paid = data.payrollDeliveries.filter(p => p.employeeId === employee.id && p.month === month).reduce((sum, p) => sum + Number(p.amount), 0);
     const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
-    return { ...employee, loginUsername: loginUser?.username || '', month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
+    return { ...employee, documents: documents(employee, currentDate), loginUsername: loginUser?.username || '', month, deductions, paid, remaining: Number(employee.salary) - deductions - paid };
   });
   res.json(employees);
 });
@@ -808,6 +810,37 @@ app.get('/api/employees/:id/details', auth, admin, (req, res) => {
   res.json({ ...employee, month, deductions, deliveries, deductionsTotal, paid, remaining: Number(employee.salary) - deductionsTotal - paid });
 });
 
+app.get('/api/payroll/me', auth, workerOnly, (req, res) => {
+  const data = readData();
+  const linked = getWorkerEmployee(data, req.user.id);
+  if (!linked) return res.status(403).json({ error: 'حساب العامل غير نشط' });
+  const month = req.query.month ?? today().slice(0, 7);
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    return res.status(400).json({ error: 'اختر شهرًا صحيحًا' });
+  res.set('Cache-Control', 'private, no-store').json(payroll(data, linked.employee, month));
+});
+
+app.get('/api/document-status', auth, (req, res) => {
+  const data = readData();
+  if (req.user.role === 'admin') return res.json(alerts(data, today()));
+  const linked = getWorkerEmployee(data, req.user.id);
+  if (!linked) return res.sendStatus(403);
+  res.json(documents(linked.employee, today()));
+});
+
+app.put('/api/employees/:id/documents', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.active && e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const keys = Object.keys(documentNames);
+  if (!keys.every(key => validExpiry(req.body?.[key])))
+    return res.status(400).json({ error: 'أدخل تاريخ انتهاء ميلادي صحيحًا' });
+  employee.expiry = Object.fromEntries(keys.map(key => [key, req.body[key]]));
+  employee.updatedAt = new Date().toISOString();
+  writeData(data);
+  res.json(documents(employee, today()));
+});
+
 app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
   const data = readData();
   const linked = getWorkerEmployee(data, req.user.id);
@@ -825,7 +858,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt || null
   } : null;
-  res.json({ employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
+  res.json({ documents: documents(linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {

@@ -11,7 +11,7 @@
   <script src="/install.js" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=install1">
+  <link rel="stylesheet" href="/styles.css?v=records1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -39,6 +39,7 @@
         <button class="nav-item admin-only" data-view="orders"><span>📋</span>الطلبات</button>
       </nav>
       </div>
+      <aside id="documentAlerts" class="hidden" role="status"></aside>
       <section id="dashboardView" class="view active">
         <div class="summary-grid">
           <article class="stat-card"><span class="icon green">₪</span><div><p>الكاش في الصندوق</p><strong id="safeCash">0 ر.س</strong></div></article>
@@ -111,6 +112,7 @@
       <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22S4 15 4 10a8 8 0 1 1 16 0c0 5-8 12-8 12ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg><span id="workerAssignedStores"></span></p>
       <p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2"/></svg><span id="workerShiftHours"></span></p>
     </section>
+    <section id="workerDocuments" class="panel" role="status"></section>
     <section class="panel">
       <h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5v17h14V5h-4M9 6V3h2a1 1 0 0 1 2 0h2v3ZM8 14l3 3 5-6"/></svg>التحضير والمغادرة</h3>
       <p id="workerAttendanceStatus" class="muted">جارٍ تحميل سجل الدوام...</p>
@@ -121,6 +123,13 @@
         <button id="workerCancelCamera" class="secondary full hidden" type="button">إلغاء</button>
       </form>
       <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
+    </section>
+    <section class="panel worker-finance">
+      <details id="salaryDetails">
+        <summary>راتبي وخصوماتي</summary>
+        <label class="field">الشهر<input id="salaryMonth" type="month" required></label>
+        <div id="salaryStatement" aria-live="polite"></div>
+      </details>
     </section>
     <section class="panel worker-orders">
       <div class="toolbar"><h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 7 4.5V10l-5 2.5v6L12 23l10-4.5v-6L17 10V4.5ZM7 4.5 12 7l5-2.5M12 7v5.5L7 10m5 2.5 5-2.5M2 12.5 12 17l10-4.5M12 17v6"/></svg>طلب بضائع</h3><button class="secondary" id="refreshMine"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-1 6"/></svg>تحديث</button></div>
@@ -146,6 +155,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=worker1"></script>
+  <script src="/app.js?v=records1"></script>
 </body>
 </html>

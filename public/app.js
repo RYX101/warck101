@@ -279,6 +279,7 @@ function captureWorkerAttendancePhoto() {
 
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
+  renderWorkerDocuments(state.documents);
   workerAttendanceStores = state.stores || [];
   loadMyOrders();
   $('#workerName').textContent = state.employee.name;
@@ -371,6 +372,7 @@ async function loadWorkerPortal() {
 
 async function loadDashboard(date = businessDate) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
+  renderAlerts(dashboardData.documentAlerts);
   $('#safeCash').textContent = money(dashboardData.safeCash);
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
   $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
@@ -617,6 +619,7 @@ async function loadEmployees() {
           <button class="danger-button" onclick="deleteEmployee('${id}')">حذف العامل</button>
         </div>
       </details>
+      <div class="staff-documents" data-employee="${id}">${documentEditor(employee.documents)}</div>
       <div class="staff-controls" role="group" aria-label="سجلات ${escapeHtml(employee.name)}">
         ${controls.map(([key, label]) => `<button type="button" aria-expanded="false" aria-controls="${key}-${id}">${label}</button>`).join('')}
       </div>
@@ -1367,3 +1370,101 @@ async function loadOrders() {
   } catch (error) { toast(error.message); }
 }
 $('#refreshOrders').onclick = loadOrders;
+
+function documentTiles(list = []) {
+  return `<div class="document-grid">${list.map(d => `
+    <div class="document-tile ${d.alert ? (d.days <= 0 ? 'expired' : 'due') : ''}">
+      <strong>${escapeHtml(d.label)}</strong>
+      <span>${escapeHtml(d.text)}</span>
+      ${d.date ? `<time dir="ltr">${escapeHtml(d.date)}</time>` : ''}
+    </div>`).join('')}</div>`;
+}
+function documentEditor(list = []) {
+  return `${documentTiles(list)}
+    <details class="employee-fold">
+      <summary>تعديل تواريخ الانتهاء</summary>
+      <form class="expiry-form">
+        ${list.map(d => `<label class="field">انتهاء ${escapeHtml(d.label)} (ميلادي)
+          <input type="date" name="${d.key}" value="${escapeHtml(d.date)}"></label>`).join('')}
+        <button class="primary">حفظ التواريخ</button>
+      </form>
+    </details>`;
+}
+function renderWorkerDocuments(list = []) {
+  $('#workerDocuments').innerHTML = `<h3>${list.some(d => d.alert) ? 'تنبيه تجديد الوثائق' : 'صلاحية وثائقي'}</h3>${documentTiles(list)}`;
+}
+function renderAlerts(list = []) {
+  const box = $('#documentAlerts');
+  box.classList.toggle('hidden', !list.length);
+  box.innerHTML = list.length ? `<strong>تنبيه تجديد الوثائق</strong>${list.map(d =>
+    `<button type="button" data-worker="${escapeHtml(d.id)}">${escapeHtml(d.name)} · ${escapeHtml(d.label)} · ${escapeHtml(d.text)} ‹</button>`).join('')}` : '';
+}
+$('#documentAlerts').onclick = async event => {
+  const id = event.target.dataset.worker;
+  if (!id) return;
+  switchView('employees');
+  await pendingViewRefreshes.get('employees');
+  const target = $$('.staff-documents').find(el => el.dataset.employee === id);
+  if (target) {
+    target.querySelector('details').open = true;
+    target.scrollIntoView({block:'center',behavior:'smooth'});
+  }
+};
+$('#employeesContent').addEventListener('submit', async event => {
+  const form = event.target;
+  if (!form.matches('.expiry-form')) return;
+  event.preventDefault();
+  const box = form.closest('.staff-documents');
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const docs = await api('/api/employees/' + encodeURIComponent(box.dataset.employee) + '/documents', {
+      method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(form)))
+    });
+    box.innerHTML = documentEditor(docs);
+    toast('تم حفظ تواريخ الانتهاء');
+    await refreshDocuments();
+  } catch(error) { toast(error.message); }
+  finally { button.disabled = false; }
+});
+async function refreshDocuments() {
+  if (!['admin','worker'].includes(me?.role)) return;
+  try {
+    const list = await api('/api/document-status');
+    if (me.role === 'worker') renderWorkerDocuments(list);
+    else renderAlerts(list);
+  } catch { /* Keep the last visible status on intermittent connections. */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshDocuments();
+});
+setInterval(() => { if (!document.hidden) refreshDocuments(); }, 3600000);
+
+let statementVersion = 0;
+async function loadStatement() {
+  const version = ++statementVersion;
+  const month = $('#salaryMonth').value;
+  const box = $('#salaryStatement');
+  box.textContent = 'جارٍ تحميل كشف الراتب…';
+  try {
+    const statement = await api('/api/payroll/me' + (month ? '?month=' + encodeURIComponent(month) : ''));
+    if (version !== statementVersion) return;
+    $('#salaryMonth').value = statement.month;
+    const entries = [
+      ['الراتب الأساسي',statement.salary],['الخصومات',statement.deductionsTotal],
+      ['صافي الراتب',statement.net],['المسلّم',statement.paid],['المتبقي',statement.remaining]
+    ];
+    const rows = (items, description) => items.map(item => `<div class="pay-row"><span>
+      ${escapeHtml(description(item))}<small>${escapeHtml(item.date)}</small></span>
+      <strong>${supplyMoney(Math.round(Number(item.amount)*100))}</strong></div>`).join('');
+    box.innerHTML = entries.map(([name,amount]) =>
+      `<div class="pay-row"><span>${name}</span><strong>${supplyMoney(Math.round(amount*100))}</strong></div>`).join('') +
+      '<h4>تفاصيل الخصومات</h4>' + (rows(statement.deductions,d=>d.description) || 'لا توجد خصومات لهذا الشهر') +
+      '<h4>دفعات الراتب</h4>' + (rows(statement.deliveries,p=>p.paymentMethod==='transfer'?'تحويل':'كاش') || 'لا توجد دفعات لهذا الشهر');
+  } catch(error) { if(version===statementVersion) box.textContent = error.message; }
+}
+$('#salaryMonth').onchange = loadStatement;
+$('#salaryDetails').ontoggle = event => {
+  if (event.target.open) loadStatement();
+  else { statementVersion++; $('#salaryStatement').replaceChildren(); }
+};

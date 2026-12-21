@@ -348,3 +348,21 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 #installHelp h3{margin:0}
 @media(display-mode:standalone){.install-app:not([hidden]){display:none}}
 .install-app[hidden]{display:none!important}
+
+.staff-documents{grid-column:1/-1;min-width:0}
+.document-grid,.expiry-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:10px 0}
+.document-tile{display:grid;gap:5px;padding:12px;border-radius:15px;background:#eff6ea;color:#255019;font-size:14px}
+.document-tile time,.pay-row small{display:block;font-size:12px;opacity:.8;text-align:right}
+.document-tile.due,#documentAlerts{background:#fff3dc;color:#794000}
+.document-tile.expired{background:#ffeded;color:#922b25}
+.expiry-form{padding:10px}
+.expiry-form button{grid-column:1/-1}
+.expiry-form label,.expiry-form input{min-width:0;width:100%}
+#documentAlerts{width:min(1150px,calc(100% - 24px));margin:14px auto 0;padding:15px;border:1px solid #f3d398;border-radius:18px}
+#documentAlerts button{display:block;width:100%;cursor:pointer;border:0;background:transparent;text-align:right;font:inherit;font-size:14px;color:inherit;padding:9px 0}
+.worker-finance summary{cursor:pointer;font-size:18px;font-weight:bold}
+.worker-finance label,.worker-finance h4{margin:14px 0 6px}
+.pay-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.pay-row strong{flex-shrink:0}
+.pay-row:nth-child(5){background:#eef6e8;color:#235a18;border-radius:10px;padding:11px}
+@media(max-width:520px){.expiry-form{grid-template-columns:1fr}.document-tile{font-size:13px;padding:9px}}
