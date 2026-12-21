@@ -55,7 +55,6 @@ const formatShiftHours = (start, end) => start && end ? `${start} – ${end}${en
 let workerAttendanceStores = [];
 let workerAttendanceSubmitting = false;
 let workerCameraStream = null;
-let workerCapturedPhoto = '';
 let heic2anyLoading = null;
 
 function loadHeic2any() {
@@ -240,8 +239,8 @@ function stopWorkerCamera() {
     video.srcObject = null;
     video.classList.add('hidden');
   }
-  $('#workerCapturePhoto')?.classList.add('hidden');
-  $('#workerCancelCamera')?.classList.add('hidden');
+  $('#workerCancelCamera').classList.add('hidden');
+  $('#workerCheckIn').textContent = 'صور حظورك';
 }
 
 async function startWorkerCamera() {
@@ -256,12 +255,10 @@ async function startWorkerCamera() {
     video.srcObject = workerCameraStream;
     await video.play();
     video.classList.remove('hidden');
-    $('#workerStartCamera').classList.add('hidden');
-    $('#workerCapturePhoto').classList.remove('hidden');
+    $('#workerCheckIn').textContent = 'التقاط الصورة وتسجيل الحضور';
     $('#workerCancelCamera').classList.remove('hidden');
   } catch (error) {
     stopWorkerCamera();
-    $('#workerStartCamera').classList.remove('hidden');
     toast(error.name === 'NotAllowedError' ? 'اسمح للموقع باستخدام الكاميرا لتسجيل التحضير.' : 'تعذر تشغيل الكاميرا. تحقق من إعدادات الجهاز وحاول مجددًا.');
   }
 }
@@ -277,13 +274,7 @@ function captureWorkerAttendancePhoto() {
   canvas.width = Math.round(video.videoWidth * scale);
   canvas.height = Math.round(video.videoHeight * scale);
   canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-  workerCapturedPhoto = canvas.toDataURL('image/jpeg', 0.82);
-  $('#workerPhotoPreview').src = workerCapturedPhoto;
-  $('#workerPhotoPreview').classList.remove('hidden');
-  $('#workerRetakePhoto').classList.remove('hidden');
-  $('#workerStartCamera').classList.add('hidden');
-  $('#workerCheckIn').disabled = false;
-  stopWorkerCamera();
+  return canvas.toDataURL('image/jpeg', 0.82);
 }
 
 async function loadWorkerPortal() {
@@ -305,13 +296,12 @@ async function loadWorkerPortal() {
     : 'لا يوجد فرع محدد';
   $('#workerShiftHours').textContent = `الدوام: ${formatShiftHours(state.employee.shiftStart, state.employee.shiftEnd)}`;
   $('#workerDate').textContent = new Intl.DateTimeFormat('ar-SA', { dateStyle: 'full', timeZone: 'Asia/Riyadh' }).format(new Date());
-  $('#workerAttendanceStore').innerHTML = workerAttendanceStores.map(store => `<option value="${escapeHtml(store.id)}">${escapeHtml(store.name)}</option>`).join('');
-  workerCapturedPhoto = '';
+  const storeSelect = $('#workerAttendanceStore');
+  const multipleStores = workerAttendanceStores.length > 1;
+  $('#attendanceStoreField').classList.toggle('hidden', !multipleStores);
+  storeSelect.innerHTML = (multipleStores ? '<option value="">اختر المحل</option>' : '') +
+    workerAttendanceStores.map(store => `<option value="${escapeHtml(store.id)}">${escapeHtml(store.name)}</option>`).join('');
   stopWorkerCamera();
-  $('#workerPhotoPreview').classList.add('hidden');
-  $('#workerRetakePhoto').classList.add('hidden');
-  $('#workerStartCamera').classList.remove('hidden');
-  $('#workerCheckIn').textContent = 'تسجيل التحضير';
 
   const attendance = state.attendance;
   const checkInForm = $('#workerCheckInForm');
@@ -323,53 +313,43 @@ async function loadWorkerPortal() {
     checkOutButton.classList.toggle('hidden', Boolean(attendance.checkOutAt));
     checkOutButton.disabled = false;
   } else if (workerAttendanceStores.length) {
-    $('#workerAttendanceStatus').textContent = 'اختر المحل وشغّل الكاميرا لالتقاط صورة جديدة؛ لا يمكن اختيار صورة محفوظة.';
+    $('#workerAttendanceStatus').textContent = 'يُسجّل حضورك تلقائيًا عند التقاط الصورة.';
     checkInForm.classList.remove('hidden');
     checkOutButton.classList.add('hidden');
-    submitButton.disabled = true;
-    $('#workerStartCamera').classList.remove('hidden');
+    submitButton.disabled = false;
   } else {
     $('#workerAttendanceStatus').textContent = 'لا يوجد محل مرتبط بحسابك. تواصل مع المدير.';
     checkInForm.classList.add('hidden');
     checkOutButton.classList.add('hidden');
   }
 
-  $('#workerStartCamera').onclick = startWorkerCamera;
-  $('#workerCapturePhoto').onclick = captureWorkerAttendancePhoto;
-  $('#workerCancelCamera').onclick = () => {
-    stopWorkerCamera();
-    $('#workerStartCamera').classList.remove('hidden');
-  };
-  $('#workerRetakePhoto').onclick = () => {
-    workerCapturedPhoto = '';
-    $('#workerPhotoPreview').classList.add('hidden');
-    $('#workerRetakePhoto').classList.add('hidden');
-    submitButton.disabled = true;
-    startWorkerCamera();
-  };
-  $('#workerAttendanceStore').onchange = () => {
-    workerCapturedPhoto = '';
-    stopWorkerCamera();
-    $('#workerPhotoPreview').classList.add('hidden');
-    $('#workerRetakePhoto').classList.add('hidden');
-    $('#workerStartCamera').classList.remove('hidden');
-    submitButton.disabled = true;
-  };
+  $('#workerCancelCamera').onclick = stopWorkerCamera;
+  storeSelect.onchange = stopWorkerCamera;
   checkInForm.onsubmit = async event => {
     event.preventDefault();
-    if (workerAttendanceSubmitting) return;
-    if (!workerCapturedPhoto) { toast('شغّل الكاميرا والتقط صورة جديدة للتحضير أولاً.'); return; }
+    if (workerAttendanceSubmitting || !storeSelect.value) return;
     workerAttendanceSubmitting = true;
     submitButton.disabled = true;
-    submitButton.textContent = 'جارٍ تسجيل التحضير...';
+    storeSelect.disabled = true;
     try {
-      await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:$('#workerAttendanceStore').value, photo:workerCapturedPhoto }) });
+      if (!workerCameraStream) {
+        submitButton.textContent = 'جارٍ فتح الكاميرا…';
+        await startWorkerCamera();
+        return;
+      }
+      const photo = captureWorkerAttendancePhoto();
+      if (!photo) return;
+      stopWorkerCamera();
+      submitButton.textContent = 'جارٍ تسجيل الحضور…';
+      await api('/api/attendance/check-in', { method:'POST', body:JSON.stringify({ storeId:storeSelect.value, photo }) });
       await loadWorkerPortal();
     } catch (error) {
+      stopWorkerCamera();
       toast(error.message);
-      submitButton.disabled = false;
-      submitButton.textContent = 'تسجيل التحضير';
     } finally {
+      if (!workerCameraStream) submitButton.textContent = 'صور حظورك';
+      storeSelect.disabled = false;
+      submitButton.disabled = false;
       workerAttendanceSubmitting = false;
     }
   };
@@ -1245,18 +1225,16 @@ async function loadMyOrders(preferredStore) {
     select.innerHTML = (workerAttendanceStores.length === 1 ? '' : '<option value="">اختر المحل</option>') +
       workerAttendanceStores.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
     if (workerAttendanceStores.some(s => s.id === previous)) select.value = previous;
-    const quantities = new Map($$('#orderItems input').map(i => [i.dataset.item, i.value]));
+    const selected = new Set($$('#orderItems input:checked').map(i => i.dataset.item));
     $('#orderItems').innerHTML = items.map(item => `
       <label class="order-row"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
-        <input type="number" data-item="${escapeHtml(item.id)}" min="0" max="99999.999"
-          step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
+        <input type="checkbox" data-item="${escapeHtml(item.id)}" ${selected.has(item.id) ? 'checked' : ''}>
       </label>`).join('') || '<p>لا توجد أصناف متاحة حاليًا</p>';
-    for (const input of $$('#orderItems input')) input.value = quantities.get(input.dataset.item) || '';
     submit.disabled = !items.length || !workerAttendanceStores.length;
     $('#myOrders').innerHTML = orders.map(o => `
       <details class="employee-fold"><summary>${escapeHtml(o.storeName)} · ${escapeHtml(o.date)}
       <span>${o.delivered ? 'تم التنزيل' : 'قيد الانتظار'}</span></summary>
-      ${o.lines.map(l => `<div class="order-row">${escapeHtml(l.name)} · ${l.qty / 1000} ${escapeHtml(l.unit)}</div>`).join('')}</details>`).join('') || 'لم ترسل أي طلب بعد';
+      ${o.lines.map(l => `<div class="order-row">${escapeHtml(l.name)} · ${escapeHtml(l.unit)}</div>`).join('')}</details>`).join('') || 'لم ترسل أي طلب بعد';
   } catch (error) { toast(error.message); }
 }
 
@@ -1265,13 +1243,12 @@ $('#orderForm').onsubmit = async event => {
   event.preventDefault();
   const submit = $('#orderForm button');
   if (submit.disabled) return;
-  const lines = $$('#orderItems input').filter(i => Number(i.value) > 0)
-    .map(i => ({ id: i.dataset.item, qty: Math.round(Number(i.value) * 1000) }));
-  if (!lines.length) return toast('أدخل كمية صنف واحد على الأقل');
+  const lines = $$('#orderItems input:checked').map(i => ({ id: i.dataset.item }));
+  if (!lines.length) return toast('اختر صنفًا واحدًا على الأقل');
   submit.disabled = true;
   try {
     await api('/api/orders', { method:'POST', body:JSON.stringify({ storeId:$('#orderStore').value, lines }) });
-    for (const input of $$('#orderItems input')) input.value = '';
+    for (const input of $$('#orderItems input')) input.checked = false;
     toast('تم إرسال الطلب للمدير');
     await loadMyOrders();
   } catch (error) { toast(error.message); }
@@ -1284,9 +1261,12 @@ function orderCard(order) {
     <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
       <small>${escapeHtml(order.date)}</small></div>
     ${order.lines.map(line => `<div class="order-row">
-      <div><strong>${escapeHtml(line.name)}</strong><small>${line.qty / 1000} ${escapeHtml(line.unit)} × ${supplyMoney(line.cents)}</small></div>
+      <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)} × ${supplyMoney(line.cents)}</small></div>
+      ${order.delivered ? '' : `<input required type="number" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
+        min="${line.unit === 'كيلو' ? '0.001' : '1'}" step="${line.unit === 'كيلو' ? '0.001' : '1'}"
+        max="99999.999" value="${line.qty ? line.qty / 1000 : ''}">`}
       <strong>${supplyMoney(line.total)}</strong></div>`).join('')}
-    <div class="order-row"><strong>الإجمالي ${supplyMoney(total)}</strong>
+    <div class="order-row"><strong>الإجمالي <output>${supplyMoney(total)}</output></strong>
       ${order.delivered ? `<small>تم التنزيل ${escapeHtml(order.delivered)}</small>` :
         `<button class="primary" data-deliver="${escapeHtml(order.id)}">تنزيل البضاعة</button>`}</div>
   </article>`;
@@ -1298,20 +1278,41 @@ async function loadOrders() {
   try {
     const { orders, summary } = await api('/api/orders');
     if (version !== ordersVersion) return;
+    const drafts = new Map($$('#ordersList [data-deliver]').map(button => [
+      button.dataset.deliver, [...button.closest('.order-card').querySelectorAll('input')].map(input => input.value)
+    ]));
     const pending = orders.filter(o => !o.delivered);
     $('#ordersList').innerHTML = pending.map(orderCard).join('') || '<div class="panel empty">لا توجد طلبات بانتظار التنزيل</div>';
     $('#completedOrders').innerHTML = orders.filter(o => o.delivered).map(orderCard).join('') || '<p class="empty">لا توجد طلبات منزّلة</p>';
     $('#ordersSummary').innerHTML = summary.map(row => `
-      <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${row.qty / 1000} ${escapeHtml(row.unit)}</strong>
+      <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
         <small>${row.stores.map(escapeHtml).join('، ')}</small></div>
         <strong>عدد المحلات ${row.stores.length}</strong></div>`).join('') || '<p class="empty">لا توجد أصناف مطلوبة</p>';
     for (const button of $$('#ordersList button')) {
       const order = pending.find(o => o.id === button.dataset.deliver);
+      const card = button.closest('.order-card');
+      const inputs = [...card.querySelectorAll('input')];
+      function updateTotals() {
+        let total = 0;
+        for (const [i, input] of inputs.entries()) {
+          const qty = input.validity.valid ? Math.round(input.valueAsNumber * 1000) : 0;
+          const amount = Math.round(qty * order.lines[i].cents / 1000);
+          input.nextElementSibling.textContent = supplyMoney(amount);
+          total += amount;
+        }
+        card.querySelector('output').textContent = supplyMoney(total);
+      }
+      const draft = drafts.get(order.id);
+      if (draft) inputs.forEach((input, i) => { input.value = draft[i] ?? ''; });
+      updateTotals();
+      card.oninput = updateTotals;
       button.onclick = async () => {
+        if (!inputs.every(input => input.reportValidity())) return;
+        const quantities = inputs.map(input => Math.round(input.valueAsNumber * 1000));
         button.disabled = true;
         try {
           const result = await api('/api/orders/' + order.id + '/deliver', {
-            method:'POST', body:JSON.stringify({ prices:order.lines.map(l => l.cents) })
+            method:'POST', body:JSON.stringify({ quantities, prices:order.lines.map(l => l.cents) })
           });
           $('#balanceMonth').value = result.date.slice(0, 7);
           viewRefreshTimes.delete('stores');

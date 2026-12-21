@@ -272,3 +272,8 @@ body{font-family:Tahoma,Arial,sans-serif;color:#152033}
   .order-card button{padding-inline:10px}
   .sidebar nav:has([data-view="orders"]) .nav-item.admin-only{font-size:11px;overflow-wrap:anywhere}
 }
+#orderItems .order-row{cursor:pointer;padding-inline:10px}
+#orderItems input[type=checkbox]{width:23px;height:23px;accent-color:var(--green);flex-shrink:0}
+#orderItems .order-row:has(:checked){background:#eef8ee;color:var(--navy)}
+#ordersList .order-row:has(input){flex-wrap:wrap}
+#ordersList .order-row:has(input)>div{flex:1;min-width:92px}

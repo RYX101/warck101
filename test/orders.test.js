@@ -32,7 +32,7 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
     return output;
   }
   const send = (user,storeId,status=201) => call('post/api/orders','worker',user,{
-    storeId,worker:'fake',lines:[{id:'m',qty:1500,cents:1}]
+    storeId,worker:'fake',lines:[{id:'m'}]
   },status);
   const list = () => call('get/api/orders','admin','manager');
   const balances = () => call('get/api/supply/balances','admin','manager');
@@ -45,17 +45,19 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   assert.equal(JSON.stringify(mine).includes('cents'),false);
   assert.equal(list().orders[0].worker,'workerb');
   assert.equal(list().summary[0].stores.length,2);
-  assert.equal(list().summary[0].qty,4500);
+  assert.ok(!('qty' in list().orders[0].lines[0]));
   assert.equal(balances()[0].total,0);
   data.supplyItems[0].cents = 600;
-  const deliver = (price,status) => call('post/api/orders/:id/deliver','admin','manager',
-    {prices:[price],storeId:'c'},status);
+  const deliver = (price,status,quantities=[1500]) => call('post/api/orders/:id/deliver','admin','manager',
+    {quantities,prices:[price],storeId:'c'},status);
+  deliver(600,400,[]);
+  deliver(600,400,[0]);
   deliver(500,409);
   deliver(600,200);
   deliver(600,409);
   assert.equal(data.deliveries.length,1);
   assert.deepEqual(balances().map(s=>s.total),[900,0,0]);
-  assert.equal(list().summary[0].qty,3000);
+  assert.equal(list().orders.filter(o=>!o.delivered).length,2);
   assert.equal(list().summary[0].stores.length,2);
   data.supplyItems[0].cents = 800;
   assert.equal(list().orders.find(o=>o.delivered).lines[0].total,900);

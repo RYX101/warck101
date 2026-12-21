@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=orders1">
+  <link rel="stylesheet" href="/styles.css?v=attendance3">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -85,11 +85,10 @@
       <h3>التحضير والمغادرة</h3>
       <p id="workerAttendanceStatus" class="muted">جارٍ تحميل سجل الدوام...</p>
       <form id="workerCheckInForm" class="hidden">
-        <div class="form-grid">
-          <label class="field">المحل<select id="workerAttendanceStore" name="storeId" required></select></label>
-          <div class="field full worker-camera-field"><span>صورة التحضير — تصوير مباشر بالكاميرا</span><video id="workerCamera" class="hidden" autoplay playsinline muted></video><img id="workerPhotoPreview" class="hidden" alt="الصورة الملتقطة للتحضير"><div class="worker-camera-actions"><button id="workerStartCamera" class="secondary" type="button">تشغيل الكاميرا</button><button id="workerCapturePhoto" class="primary hidden" type="button">التقاط صورة</button><button id="workerCancelCamera" class="secondary hidden" type="button">إيقاف الكاميرا</button><button id="workerRetakePhoto" class="secondary hidden" type="button">إعادة التصوير</button></div></div>
-        </div>
-        <button id="workerCheckIn" class="primary full" type="submit" disabled>تسجيل التحضير</button>
+        <label id="attendanceStoreField" class="field hidden">المحل<select id="workerAttendanceStore" name="storeId" required></select></label>
+        <div class="worker-camera-field"><video id="workerCamera" class="hidden" autoplay playsinline muted></video></div>
+        <button id="workerCheckIn" class="primary full" type="submit">صور حظورك</button>
+        <button id="workerCancelCamera" class="secondary full hidden" type="button">إلغاء</button>
       </form>
       <button id="workerCheckOut" class="primary full hidden" type="button">تسجيل المغادرة</button>
     </section>
@@ -97,7 +96,7 @@
       <div class="toolbar"><h3>طلب بضائع</h3><button class="secondary" id="refreshMine">تحديث</button></div>
       <form id="orderForm">
         <label class="field">المحل<select id="orderStore" required></select></label>
-        <p class="muted">أدخل كمية كل صنف تحتاجه واترك الباقي فارغًا.</p>
+        <p class="muted">اختر الأصناف التي تحتاجها ثم اضغط إرسال الطلب.</p>
         <div id="orderItems"></div>
         <button class="primary full" disabled>إرسال الطلب</button>
       </form>
@@ -112,6 +111,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=orders1"></script>
+  <script src="/app.js?v=attendance3"></script>
 </body>
 </html>

@@ -100,7 +100,7 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const items = (data.supplyItems || []).map(({ id, name, unit }) => ({ id, name, unit }));
     const orders = (data.orders || []).filter(o => o.employeeId === linked.employee.id)
       .slice(-10).reverse().map(({ storeName, date, delivered, lines }) => ({
-        storeName, date, delivered, lines: lines.map(({ name, unit, qty }) => ({ name, unit, qty }))
+        storeName, date, delivered, lines: lines.map(({ name, unit }) => ({ name, unit }))
       }));
     res.json({ items, orders });
   });
@@ -111,13 +111,17 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const store = data.stores.find(s => s.active && s.id === req.body?.storeId);
     if (!store || !linked?.employee.storeIds.includes(store.id))
       return res.status(403).json({ error: 'اختر محلًا من محلاتك المسجلة' });
-    const result = priceLines(data, req.body.lines);
-    if (result.error) return res.status(400).json({ error: result.error });
-    const catalog = new Map(data.supplyItems.map(i => [i.id, i]));
-    const lines = result.entries.map(({ id, qty }) => {
-      const { name, unit } = catalog.get(id);
-      return { id, name, unit, qty };
-    });
+    const requested = req.body.lines;
+    if (!Array.isArray(requested) || !requested.length)
+      return res.status(400).json({ error: 'اختر صنفًا واحدًا على الأقل' });
+    const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
+    const lines = [];
+    for (const request of requested) {
+      const item = catalog.get(request?.id);
+      if (!item) return res.status(400).json({ error: 'صنف مكرر أو غير موجود' });
+      catalog.delete(item.id);
+      lines.push({ id: item.id, name: item.name, unit: item.unit });
+    }
     const order = { id: uid('order'), date: today(), employeeId: linked.employee.id,
       worker: linked.employee.name, storeId: store.id, storeName: store.name, lines };
     (data.orders ??= []).push(order);
@@ -131,12 +135,11 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const orders = (data.orders || []).slice().reverse().map(order => {
       if (order.delivered) return order;
       const lines = order.lines.map(line => {
-        const row = summary.get(line.id) || { name: line.name, unit: line.unit, qty: 0, stores: new Map() };
-        row.qty += line.qty;
+        const row = summary.get(line.id) || { name: line.name, unit: line.unit, stores: new Map() };
         row.stores.set(order.storeId, order.storeName);
         summary.set(line.id, row);
         const item = data.supplyItems.find(i => i.id === line.id);
-        return { ...line, cents: item.cents, total: Math.round(line.qty * item.cents / 1000) };
+        return { ...line, cents: item.cents, total: Math.round((line.qty || 0) * item.cents / 1000) };
       });
       return { ...order, lines };
     });
@@ -150,7 +153,7 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     if (order.delivered) return res.status(409).json({ error: 'تم تنزيل هذا الطلب مسبقًا' });
     if (!data.stores.some(s => s.active && s.id === order.storeId))
       return res.status(409).json({ error: 'المحل غير نشط' });
-    const lines = order.lines.map((line, i) => ({ ...line, cents: req.body?.prices?.[i] }));
+    const lines = order.lines.map((line, i) => ({ ...line, qty: req.body?.quantities?.[i] ?? line.qty, cents: req.body?.prices?.[i] }));
     const result = priceLines(data, lines, true);
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     order.delivered = today();
