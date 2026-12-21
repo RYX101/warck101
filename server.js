@@ -703,6 +703,25 @@ app.post('/api/employees', auth, admin, (req, res) => {
   writeData(data); res.status(201).json({ ...employee, loginUsername: user.username });
 });
 
+app.post('/api/employees/:id/transfer', auth, admin, (req, res) => {
+  const data = readData();
+  const employee = data.employees.find(e => e.active && e.id === req.params.id);
+  if (!employee) return res.status(404).json({ error: 'العامل غير موجود' });
+  const { from, to } = req.body || {};
+  if (!employee.storeIds.includes(from))
+    return res.status(409).json({ error: 'تغيّر محل العامل. حدّث الصفحة وحاول مجددًا.' });
+  if (employee.storeIds.includes(to) || !data.stores.some(s => s.active && s.id === to))
+    return res.status(400).json({ error: 'اختر محلًا نشطًا غير مرتبط بالعامل' });
+  employee.storeIds = employee.storeIds.map(id => id === from ? to : id);
+  employee.updatedAt = new Date().toISOString();
+  for (const user of data.users) {
+    if (user.role === 'worker' && (user.employeeId === employee.id || user.id === employee.userId))
+      user.storeIds = employee.storeIds;
+  }
+  writeData(data);
+  res.json({ storeIds: employee.storeIds });
+});
+
 app.put('/api/employees/:id', auth, admin, (req, res) => {
   const data = readData();
   const employee = data.employees.find(e => e.id === req.params.id);

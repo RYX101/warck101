@@ -522,6 +522,49 @@ window.downloadMonthlyPdf = (storeId = '') => {
   setTimeout(() => { printWindow.focus(); printWindow.print(); }, 300);
 };
 
+function setupTransfer(employees, stores) {
+  const form = $('#transferForm');
+  const worker = $('#transferWorker');
+  const from = $('#transferFrom');
+  const to = $('#transferTo');
+  const submit = form.querySelector('button');
+  const option = item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}${item.code ? ' · ' + escapeHtml(item.code) : ''}</option>`;
+  worker.innerHTML = '<option value="">اختر العامل</option>' + employees.map(option).join('');
+  function updateStores() {
+    const employee = employees.find(e => e.id === worker.value);
+    const current = employee?.storeIds || [];
+    const sources = current.map(id => stores.find(s => s.id === id) || { id, name:'محل غير نشط' });
+    const targets = stores.filter(s => !current.includes(s.id));
+    from.innerHTML = (sources.length === 1 ? '' : '<option value="">اختر المحل الحالي</option>') + sources.map(option).join('');
+    to.innerHTML = `<option value="">${targets.length ? 'اختر المحل الجديد' : 'لا يوجد محل آخر متاح'}</option>` + targets.map(option).join('');
+    from.disabled = !sources.length;
+    to.disabled = !sources.length || !targets.length;
+    submit.disabled = to.disabled;
+  }
+  worker.onchange = updateStores;
+  updateStores();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const message = `نقل ${worker.selectedOptions[0].text} من ${from.selectedOptions[0].text} إلى ${to.selectedOptions[0].text}؟`;
+    if (!confirm(message)) return;
+    submit.disabled = true;
+    try {
+      await api('/api/employees/' + encodeURIComponent(worker.value) + '/transfer', {
+        method:'POST', body:JSON.stringify({ from:from.value, to:to.value })
+      });
+    } catch (error) {
+      toast(error.message);
+      submit.disabled = to.disabled;
+      return;
+    }
+    $('#transferPanel').open = false;
+    toast('تم نقل العامل بنجاح');
+    try { await loadEmployees(); }
+    catch { toast('تم النقل. حدّث الصفحة لعرض بيانات العامل الجديدة.'); }
+  };
+}
+
 async function loadEmployees() {
   if (me.role !== 'admin') return;
   if (!$('#employeesMonth').value) $('#employeesMonth').value = today.slice(0, 7);
@@ -531,6 +574,7 @@ async function loadEmployees() {
     api(`/api/attendance?month=${encodeURIComponent(month)}`),
     api('/api/stores')
   ]);
+  setupTransfer(employees, stores);
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
     const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${money(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td><button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button></td></tr>`).join('');

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>نظام تحصيل المحلات</title>
-  <link rel="stylesheet" href="/styles.css?v=autoStore1">
+  <link rel="stylesheet" href="/styles.css?v=transfer1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -73,7 +73,18 @@
       </section>
       <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
       <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
-      <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div><div id="employeesContent"></div></section>
+      <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div>
+        <details class="panel supply-balance" id="transferPanel">
+          <summary>نقل العمال من محل إلى محل</summary>
+          <form id="transferForm" class="supply-fields">
+            <label class="field">العامل<select id="transferWorker" required></select></label>
+            <label class="field">من محل<select id="transferFrom" required></select></label>
+            <label class="field">إلى محل<select id="transferTo" required></select></label>
+            <button class="primary" disabled>تأكيد النقل</button>
+          </form>
+        </details>
+        <div id="employeesContent"></div>
+      </section>
       <section id="usersView" class="view"><div class="toolbar"><div><h3>المستخدمون</h3><p class="muted">إضافة العمال وتحديد المحلات المتاحة لهم</p></div><button id="openUser" class="primary">＋ مستخدم جديد</button></div><div id="usersTable"></div></section>
     </main>
   </div>
@@ -110,6 +121,6 @@
 
   <div id="modal" class="modal hidden"><div class="modal-card"><div class="modal-head"><h3 id="modalTitle"></h3><button id="closeModal" class="icon-btn">×</button></div><div id="modalBody"></div></div></div>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=autoStore1"></script>
+  <script src="/app.js?v=transfer1"></script>
 </body>
 </html>
