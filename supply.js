@@ -1,3 +1,15 @@
+const categories = ['بلاستيكات', 'فواكه', 'مجمدات'];
+
+// Older items have no category. Use recognizable names without changing stored data.
+function categoryOf(item) {
+  if (categories.includes(item.category)) return item.category;
+  const name = item.name.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
+  if (/مجمد|مثلج|ايس كريم|ايسكريم/.test(name)) return 'مجمدات';
+  if (/بلاستيك|كاسات|اكواب|اغطيه|شفاط|مصاصات|اكياس|ملاعق|صحون/.test(name)) return 'بلاستيكات';
+  if (/^(ال)?(مانجو|مانجا|منجا|منجو|برتقال|موز|تفاح|رمان|اناناس|فراوله|عنب|بطيخ|شمام|ليمون|كيوي|افوكادو|جوافه|خوخ|يوسفي|كمثرى)(\s|$)/.test(name)) return 'فواكه';
+  return '';
+}
+
 const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت'];
 
 function validPack(pack, unit) {
@@ -21,7 +33,7 @@ function validPrice(value) {
 
 export function registerSupply(app, { auth, admin, readData, writeData, today, uid }) {
   app.get('/api/supply/items', auth, admin, (req, res) => {
-    res.json(readData().supplyItems || []);
+    res.json((readData().supplyItems || []).map(item=>({...item,category:categoryOf(item)})));
   });
 
   app.post('/api/supply/items', auth, admin, (req, res) => {
@@ -33,7 +45,10 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const items = data.supplyItems ??= [];
     if (items.some(i => i.name.toLowerCase() === label.toLowerCase() && i.unit === unit))
       return res.status(409).json({ error: 'الصنف مسجل بهذه الوحدة مسبقًا' });
-    const item = { id: uid('item'), name: label, unit, cents };
+    const category = req.body.category ?? categoryOf({name:label});
+    if (req.body.category !== undefined && !categories.includes(req.body.category))
+      return res.status(400).json({error:'اختر قسم الصنف'});
+    const item = { id: uid('item'), name: label, unit, cents, category };
     if (!validPack(req.body.pack, unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
     if (req.body.pack) item.pack = {unit:req.body.pack.unit, size:req.body.pack.size};
     items.push(item);
@@ -53,6 +68,8 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     if (data.supplyItems.some(i => i.id !== item.id && i.unit === unit && i.name.toLowerCase() === label.toLowerCase()))
       return res.status(409).json({error:'الصنف مسجل بهذه الوحدة مسبقًا'});
     if (!validPack(pack, unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
+    if (req.body.category !== undefined && !categories.includes(req.body.category))
+      return res.status(400).json({error:'اختر قسم الصنف'});
     const pending = (data.orders || []).filter(o => !o.delivered).flatMap(o => o.lines).filter(l => l.id === item.id);
     if (unit !== item.unit) {
       if (pending.length) return res.status(409).json({error:'أكمل الطلبات المعلقة لهذا الصنف قبل تغيير وحدته'});
@@ -65,7 +82,11 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
         }
       }
     }
-    for (const line of pending) line.name = label;
+    item.category = req.body.category ?? categoryOf(item);
+    for (const line of pending) {
+      line.name = label;
+      line.category = item.category;
+    }
     item.name = label;
     item.unit = unit;
     if (pack === null) delete item.pack;
@@ -143,10 +164,10 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const data = readData();
     const linked = getWorkerEmployee(data, req.user.id);
     if (!linked) return res.status(403).json({ error: 'حساب العامل غير نشط' });
-    const items = (data.supplyItems || []).map(({ id, name, unit }) => ({ id, name, unit }));
+    const items = (data.supplyItems || []).map(item => ({id:item.id,name:item.name,unit:item.unit,category:categoryOf(item)}));
     const orders = (data.orders || []).filter(o => o.employeeId === linked.employee.id)
       .slice(-10).reverse().map(({ storeName, date, delivered, lines }) => ({
-        storeName, date, delivered, lines: lines.map(({ name, unit }) => ({ name, unit }))
+        storeName, date, delivered, lines: lines.map(l => ({name:l.name,unit:l.unit,category:categoryOf(l)}))
       }));
     res.json({ items, orders });
   });
@@ -173,7 +194,7 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
       const item = catalog.get(request?.id);
       if (!item) return res.status(400).json({ error: 'صنف مكرر أو غير موجود' });
       catalog.delete(item.id);
-      lines.push({ id: item.id, name: item.name, unit: item.unit });
+      lines.push({ id: item.id, name: item.name, unit: item.unit, category:categoryOf(item) });
     }
     const order = { id: uid('order'), date: today(), employeeId: linked.employee.id,
       worker: linked.employee.name, storeId: store.id, storeName: store.name, lines };
@@ -186,15 +207,16 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     const data = readData();
     const summary = new Map();
     const orders = (data.orders || []).slice().reverse().map(order => {
-      if (order.delivered) return order;
+      if (order.delivered) return {...order,lines:order.lines.map(l=>({...l,category:categoryOf(l)}))};
       const lines = order.lines.map(line => {
+        const item = data.supplyItems.find(i => i.id === line.id);
+        const category = categoryOf(item);
         if (!order.summaryCleared) {
-          const row = summary.get(line.id) || { name: line.name, unit: line.unit, stores: new Map() };
+          const row = summary.get(line.id) || { name: line.name, unit: line.unit, category, stores: new Map() };
           row.stores.set(order.storeId, order.storeName);
           summary.set(line.id, row);
         }
-        const item = data.supplyItems.find(i => i.id === line.id);
-        return { ...line, cents: item.cents, total: Math.round((line.qty || 0) * item.cents / 1000) };
+        return { ...line, category, cents: item.cents, total: Math.round((line.qty || 0) * item.cents / 1000) };
       });
       return { ...order, lines };
     });

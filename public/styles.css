@@ -396,3 +396,13 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 #ordersSummary .summary-stores{font-size:13px;line-height:1.65;color:#526480;overflow-wrap:anywhere}
 #clearOrdersSummary{margin:4px 0 18px;color:#96352d;border-color:#efd3cf}
 #clearOrdersSummary[hidden]{display:none}
+.product-group{border:1px solid #dfe8e1;border-radius:16px;overflow:hidden;background:white;margin:10px 0}
+.product-group>summary,.line-category{padding:12px 16px;color:#18522e;background:#edf7ee;font-size:16px;font-weight:800;margin:0}
+.product-group>summary{cursor:pointer}
+.product-group>summary span{float:left;min-width:28px;text-align:center;border-radius:14px;background:#fff;padding:1px 8px;font-size:14px}
+.product-group[data-group="فواكه"]>summary{background:#fff4dc;color:#754711}
+.product-group[data-group="مجمدات"]>summary{background:#eaf5ff;color:#18537c}
+.product-group[data-group="غير مصنّف"]>summary{background:#eef0f4;color:#465670}
+#orderItems .product-group .order-row{padding-inline:14px}
+#catalog .product-group .supply-line{box-shadow:none;border-radius:0;margin:0;border:0;border-top:1px solid var(--line)}
+.line-category{font-size:14px;padding-block:7px}

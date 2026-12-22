@@ -110,3 +110,14 @@ test('roll, half-carton and packet units can be created, edited and delivered',(
     assert.equal(row.total,600);
   }
 });
+
+test('a manager can assign or change an item category without changing its identity',()=>{
+  const {request}=setup();
+  const item={name:'توت',unit:'كيلو',cents:700,category:'فواكه'};
+  request('post','/items',{...item,category:'آخر'},400);
+  const created=request('post','/items',item,201);
+  const updated=request('put','/items/:id',{...item,category:'مجمدات'});
+  assert.equal(created.id,updated.id);
+  assert.equal(request('get','/items')[0].category,'مجمدات');
+  request('put','/items/:id',{...item,category:'آخر'},400);
+});

@@ -84,4 +84,13 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   send('b');
   send('a');
   assert.deepEqual(list().summary[0].stores,['a','b']);
+  data.supplyItems.push({id:'c',name:'كاسات',unit:'شدة',cents:150},
+    {id:'f',name:'توت',unit:'كرتون',cents:1000,category:'مجمدات'});
+  call('post/api/orders','worker','a',{lines:[{id:'f'},{id:'m',category:'مجمدات'},{id:'c'}]},201);
+  const mixed=list();
+  assert.deepEqual(mixed.orders[0].lines.map(l=>l.category),['مجمدات','فواكه','بلاستيكات']);
+  assert.equal(mixed.summary.find(l=>l.name==='كاسات').category,'بلاستيكات');
+  const worker=call('get/api/orders/mine','worker','a');
+  assert.deepEqual(worker.items.map(i=>i.category),['فواكه','بلاستيكات','مجمدات']);
+  assert.equal(JSON.stringify(worker).includes('cents'),false);
 });

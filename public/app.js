@@ -1180,15 +1180,35 @@ async function loadSupply() {
   renderCatalog();
 }
 
+const categorySelect = $('#itemForm select[name="category"]');
+const productGroups = [...categorySelect.options].map(o => o.value).filter(Boolean);
+function groupedItems(list, render, container, empty = 'لا توجد أصناف في هذا القسم') {
+  const groups = new Map(productGroups.map(name => [name, []]));
+  list.forEach((item,index) => {
+    const name = productGroups.includes(item.category) ? item.category : 'غير مصنّف';
+    if (!groups.has(name)) groups.set(name,[]);
+    groups.get(name).push({item,index});
+  });
+  const previous = new Map(container ? [...container.querySelectorAll('details.product-group')].map(el=>[el.dataset.group,el.open]) : []);
+  return [...groups].map(([name,entries])=>{
+    const content = entries.map(({item,index})=>render(item,index)).join('');
+    if (!container) return entries.length ? `<h4 class="line-category">${name}</h4>${content}` : '';
+    const open = previous.get(name) ?? (entries.length > 0 && list.length <= 12);
+    return `<details class="product-group" data-group="${name}" ${open?'open':''}>
+      <summary>${name}<span>${entries.length}</span></summary>
+      ${content || `<p class="empty">${empty}</p>`}</details>`;
+  }).join('');
+}
+
 function renderCatalog() {
   const quantities = new Map($$('#catalog input').map(input => [input.id, input.value]));
-  $('#catalog').innerHTML = supplyItems.map(item => `
+  $('#catalog').innerHTML = groupedItems(supplyItems,item => `
     <div class="panel supply-line">
       <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
       <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
       <input id="${item.id}" type="number" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
       <output></output>
-    </div>`).join('') || '<div class="panel empty">أضف أول صنف لبدء التوريد</div>';
+    </div>`, $('#catalog'));
   for (const input of $$('#catalog input')) input.value = quantities.get(input.id) || '';
   updateDelivery();
 }
@@ -1254,12 +1274,14 @@ $('#catalog').onclick = event => {
   if (!item) return;
   openModal('تعديل الصنف', `<form id="priceForm">
     <label class="field">اسم الصنف<input name="name" maxlength="100" required value="${escapeHtml(item.name)}"></label>
+    <label class="field">قسم الصنف<select name="category" required>${categorySelect.innerHTML}</select></label>
     <label class="field">الوحدة<select name="unit">${baseUnit.innerHTML}</select></label>
     <label class="field">سعر الوحدة بالريال<input name="price" type="number" required min="0.01" max="999999.99" step="0.01" value="${item.cents / 100}"></label>
     <div class="pack-fields" id="editPack"></div>
     <p class="muted">تحتفظ التوريدات السابقة بسعرها ووحدتها. يتغيّر التجميع لكل أرصدة الوحدة المختارة.</p>
     <button class="primary">حفظ التعديل</button></form>`);
   const form = $('#priceForm');
+  form.elements.category.value = item.category || '';
   const unitField = form.elements.unit;
   unitField.value = item.unit;
   unitField.onchange = () => packFields($('#editPack'),unitField.value,unitField.value === item.unit ? item.pack : null);
@@ -1267,7 +1289,7 @@ $('#catalog').onclick = event => {
   form.onsubmit = async e => {
     e.preventDefault();
     const cents = Math.round(Number(form.elements.price.value) * 100);
-    const body = {name:form.elements.namedItem('name').value, unit:unitField.value, cents, pack:readPack($('#editPack'))};
+    const body = {name:form.elements.namedItem('name').value, category:form.elements.category.value, unit:unitField.value, cents, pack:readPack($('#editPack'))};
     try {
       const saved = await api('/api/supply/items/' + item.id, { method: 'PUT', body: JSON.stringify(body) });
       if (item.unit !== saved.unit) document.getElementById(item.id).value = '';
@@ -1305,15 +1327,15 @@ async function loadMyOrders() {
     const { items, orders } = await api('/api/orders/mine');
     if (version !== mineVersion) return;
     const selected = new Set($$('#orderItems input:checked').map(i => i.dataset.item));
-    $('#orderItems').innerHTML = items.map(item => `
+    $('#orderItems').innerHTML = groupedItems(items,item => `
       <label class="order-row"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
         <input type="checkbox" data-item="${escapeHtml(item.id)}" ${selected.has(item.id) ? 'checked' : ''}>
-      </label>`).join('') || '<p>لا توجد أصناف متاحة حاليًا</p>';
+      </label>`, $('#orderItems'));
     submit.disabled = !items.length || !workerAttendanceStores.length;
     $('#myOrders').innerHTML = orders.map(o => `
       <details class="employee-fold"><summary>${escapeHtml(o.storeName)} · ${escapeHtml(o.date)}
       <span>${o.delivered ? 'تم التنزيل' : 'قيد الانتظار'}</span></summary>
-      ${o.lines.map(l => `<div class="order-row">${escapeHtml(l.name)} · ${escapeHtml(l.unit)}</div>`).join('')}</details>`).join('') || 'لم ترسل أي طلب بعد';
+      ${groupedItems(o.lines,l => `<div class="order-row">${escapeHtml(l.name)} · ${escapeHtml(l.unit)}</div>`)}</details>`).join('') || 'لم ترسل أي طلب بعد';
   } catch (error) { toast(error.message); }
 }
 
@@ -1339,12 +1361,12 @@ function orderCard(order) {
   return `<article class="panel order-card">
     <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
       <small>${escapeHtml(order.date)}</small></div>
-    ${order.lines.map(line => `<div class="order-row">
+    ${groupedItems(order.lines,(line,index) => `<div class="order-row">
       <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)} × ${supplyMoney(line.cents)}</small></div>
-      ${order.delivered ? '' : `<input required type="number" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
+      ${order.delivered ? '' : `<input required type="number" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
         min="${line.unit === 'كيلو' ? '0.001' : '1'}" step="${line.unit === 'كيلو' ? '0.001' : '1'}"
         max="99999.999" value="${line.qty ? line.qty / 1000 : ''}">`}
-      <strong>${supplyMoney(line.total)}</strong></div>`).join('')}
+      <strong>${supplyMoney(line.total)}</strong></div>`)}
     <div class="order-row"><strong>الإجمالي <output>${supplyMoney(total)}</output></strong>
       ${order.delivered ? `<small>تم التنزيل ${escapeHtml(order.delivered)}</small>` :
         `<button class="primary" data-deliver="${escapeHtml(order.id)}">تنزيل البضاعة</button>`}</div>
@@ -1358,7 +1380,7 @@ async function loadOrders() {
     const { orders, summary } = await api('/api/orders');
     if (version !== ordersVersion) return;
     const drafts = new Map($$('#ordersList [data-deliver]').map(button => [
-      button.dataset.deliver, [...button.closest('.order-card').querySelectorAll('input')].map(input => input.value)
+      button.dataset.deliver, new Map([...button.closest('.order-card').querySelectorAll('input')].map(input => [input.dataset.line,input.value]))
     ]));
     const pending = orders.filter(o => !o.delivered);
     $('#ordersList').innerHTML = pending.map(orderCard).join('') || '<div class="panel empty">لا توجد طلبات بانتظار التنزيل</div>';
@@ -1376,14 +1398,14 @@ async function loadOrders() {
       } catch(error) { toast(error.message); }
       finally { clear.disabled = false; }
     };
-    $('#ordersSummary').innerHTML = summary.map(row => `
+    $('#ordersSummary').innerHTML = groupedItems(summary,row => `
       <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
         <small class="summary-stores">المحلات · ${row.stores.map(escapeHtml).join('، ')}</small></div>
-        <strong>عدد المحلات ${row.stores.length}</strong></div>`).join('') || '<p class="empty">الملخص فارغ، وستظهر هنا الطلبات الجديدة</p>';
+        <strong>عدد المحلات ${row.stores.length}</strong></div>`) || '<p class="empty">الملخص فارغ، وستظهر هنا الطلبات الجديدة</p>';
     for (const button of $$('#ordersList button')) {
       const order = pending.find(o => o.id === button.dataset.deliver);
       const card = button.closest('.order-card');
-      const inputs = [...card.querySelectorAll('input')];
+      const inputs = [...card.querySelectorAll('input')].sort((a,b)=>Number(a.dataset.index)-Number(b.dataset.index));
       function updateTotals() {
         let total = 0;
         for (const [i, input] of inputs.entries()) {
@@ -1395,7 +1417,7 @@ async function loadOrders() {
         card.querySelector('output').textContent = supplyMoney(total);
       }
       const draft = drafts.get(order.id);
-      if (draft) inputs.forEach((input, i) => { input.value = draft[i] ?? ''; });
+      if (draft) inputs.forEach(input => { input.value = draft.get(input.dataset.line) ?? ''; });
       updateTotals();
       card.oninput = updateTotals;
       button.onclick = async () => {
