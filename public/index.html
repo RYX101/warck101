@@ -39,7 +39,6 @@
         <button class="nav-item admin-only" data-view="orders"><span>📋</span>الطلبات</button>
       </nav>
       </div>
-      <aside id="documentAlerts" class="hidden" role="status"></aside>
       <section id="dashboardView" class="view active">
         <div class="summary-grid">
           <article class="stat-card"><span class="icon green">₪</span><div><p>الكاش في الصندوق</p><strong id="safeCash">0 ر.س</strong></div></article>
@@ -87,6 +86,7 @@
       <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
       <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
       <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div>
+        <aside id="documentAlerts" class="hidden" role="status"></aside>
         <details class="panel supply-balance" id="transferPanel">
           <summary>نقل العمال من محل إلى محل</summary>
           <form id="transferForm" class="supply-fields">
