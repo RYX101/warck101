@@ -1231,7 +1231,7 @@ function draftKey(input) {
 function renderCatalog() {
   const quantities = new Map($$('#catalog input').map(input => [draftKey(input), input.value]));
   $('#catalog').innerHTML = groupedItems(supplyItems,item => `
-    <div class="panel supply-line">
+    <div class="panel supply-line" data-product="${escapeHtml(item.name)}">
       <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${item.category === 'فواكه' ? 'السعر عند التوريد' : supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
       <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
       ${item.category === 'فواكه' ? fruitPriceField(item) : ''}
@@ -1239,6 +1239,7 @@ function renderCatalog() {
       <output></output>
     </div>`, $('#catalog'));
   for (const input of $$('#catalog input')) input.value = quantities.get(draftKey(input)) || '';
+  searchSupplyItems();
   updateDelivery();
 }
 
@@ -1281,7 +1282,9 @@ function updateDelivery() {
     total += amount;
   }
   $('#deliveryTotal').textContent = (lines.some(l=>typeof l.qty==='string') ? 'الإجمالي التقريبي ' : 'الإجمالي ') + supplyMoney(total);
-  $('#deliveryForm button.primary').disabled = sendingDelivery || !lines.length;
+  const submit = $('#deliveryForm button.primary');
+  submit.disabled = sendingDelivery || !lines.length;
+  submit.textContent = lines.length ? 'تأكيد التوريد ('+lines.length+')' : 'تأكيد التوريد';
   return lines;
 }
 
@@ -1359,6 +1362,18 @@ $('#catalog').onclick = event => {
   };
 };
 
+$('#supplySearch').onkeydown = event => {
+  if (event.key === 'Enter') event.preventDefault();
+};
+$('#deliveryForm').addEventListener('invalid',event=>{
+  const group = event.target.closest('.product-group');
+  if (!group) return;
+  if (event.target.closest('.supply-line').hidden) {
+    $('#supplySearch').value = '';
+    searchSupplyItems();
+  }
+  group.open = true;
+},true);
 $('#deliveryForm').oninput = updateDelivery;
 $('#deliveryForm').onsubmit = async event => {
   event.preventDefault();
@@ -1369,6 +1384,7 @@ $('#deliveryForm').onsubmit = async event => {
   try {
     const result = await api('/api/supply', { method: 'POST', body: JSON.stringify({ storeId: $('#supplyStore').value, lines }) });
     $('#deliveryForm').reset();
+    searchSupplyItems();
     $('#balanceMonth').value = result.date.slice(0, 7);
     viewRefreshTimes.delete('stores');
     await loadBalances();
@@ -1390,10 +1406,10 @@ function itemMatcher(field) {
     return words.every(word=>name.includes(word));
   } : null;
 }
-function searchWorkerItems() {
-  const match = itemMatcher($('#workerSearch'));
+function filterGroups(container,field,status) {
+  const match = itemMatcher($(field));
   let count = 0;
-  for (const group of $$('#orderItems .product-group')) {
+  for (const group of $$(container+' .product-group')) {
     const rows = [...group.querySelectorAll('[data-product]')];
     let shown = 0;
     for (const row of rows) {
@@ -1411,7 +1427,13 @@ function searchWorkerItems() {
       delete group.dataset.wasOpen;
     }
   }
-  $('#workerMatches').textContent = match ? (count ? 'الأصناف المطابقة · '+count : 'لا يوجد صنف بهذا الاسم') : '';
+  $(status).textContent = match ? (count ? 'الأصناف المطابقة · '+count : 'لا يوجد صنف بهذا الاسم') : '';
+}
+function searchSupplyItems() {
+  filterGroups('#catalog','#supplySearch','#supplyMatches');
+}
+function searchWorkerItems() {
+  filterGroups('#orderItems','#workerSearch','#workerMatches');
   const selected = $$('#orderItems input:checked').length;
   $('#orderForm button').textContent = selected ? 'إرسال الطلب ('+selected+')' : 'إرسال الطلب';
 }
@@ -1450,7 +1472,7 @@ function searchManagerOrders() {
   $('#summaryMatches').textContent = match && !summary.querySelector('[data-product]:not([hidden])') ? 'لا توجد نتائج في الملخص' : '';
   $('#clearOrdersSummary').hidden = !!match || !summary.querySelector('[data-product]');
 }
-for (const [id,filter] of [['workerSearch',searchWorkerItems],['managerSearch',searchManagerOrders]]) {
+for (const [id,filter] of [['supplySearch',searchSupplyItems],['workerSearch',searchWorkerItems],['managerSearch',searchManagerOrders]]) {
   const field = $('#'+id);
   field.oninput = filter;
   field.nextElementSibling.onclick = () => { field.value=''; filter(); field.focus(); };

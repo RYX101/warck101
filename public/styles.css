@@ -422,3 +422,4 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .item-search button[hidden],.order-row[hidden],.order-card[hidden],.product-group[hidden],.line-category[hidden]{display:none!important}
 .search-status:not(:empty){display:block;color:#345b40;margin:8px 0 12px}
 .order-card .order-row.search-hit{background:#eff9e5;box-shadow:inset -4px 0 #43902f}
+#catalog .supply-line[hidden]{display:none!important}

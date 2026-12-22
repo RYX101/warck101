@@ -11,7 +11,7 @@
   <script src="/install.js" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=finditem1">
+  <link rel="stylesheet" href="/styles.css?v=findsupply1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -85,6 +85,11 @@
           <div class="toolbar"><div><h3>توريد البضائع</h3><p class="muted">أدخل الكميات للأصناف المطلوبة فقط. اكتب 0.5 لنصف وحدة أو <bdi>1/6</bdi> لسدس وحدة لكل محل.</p></div>
             <select required class="date-input" id="supplyStore" aria-label="المحل"></select>
           </div>
+          <div class="item-search">
+            <input type="search" id="supplySearch" aria-label="بحث باسم الصنف في التوريد" placeholder="ابحث باسم الصنف…" autocomplete="off" enterkeyhint="search">
+            <button class="secondary" type="button" hidden>مسح البحث</button>
+          </div>
+          <small class="search-status" id="supplyMatches" role="status"></small>
           <div id="catalog"></div>
           <div class="panel supply-footer"><strong id="deliveryTotal"></strong><button class="primary" disabled>تأكيد التوريد</button></div>
         </form>
@@ -168,6 +173,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=finditem1"></script>
+  <script src="/app.js?v=findsupply1"></script>
 </body>
 </html>
