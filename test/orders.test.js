@@ -96,4 +96,12 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   const worker=call('get/api/orders/mine','worker','a');
   assert.deepEqual(worker.items.map(i=>i.category),['فواكه','بلاستيكات','الثلاجة']);
   assert.equal(JSON.stringify(worker).includes('cents'),false);
+  const pending=mixed.orders[0];
+  let status=200;
+  routes.get('post/api/orders/:id/deliver').handle({
+    params:{id:pending.id},user:{id:'manager'},
+    body:{quantities:[500,250,1500],prices:[1000,800,150]}
+  },{status(code){status=code;return this;},json(){}});
+  assert.equal(status,200);
+  assert.deepEqual(data.deliveries.at(-1).lines.map(l=>l.total),[500,200,225]);
 });

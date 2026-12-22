@@ -11,7 +11,7 @@ function categoryOf(item) {
   return '';
 }
 
-const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت', 'كيس'];
+const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت', 'كيس', 'سلة', 'طرفة'];
 
 function validPack(pack, unit) {
   return pack == null || (units.includes(pack.unit) && pack.unit !== unit &&
@@ -159,8 +159,8 @@ function priceLines(data, lines) {
     // Quantities are thousandths of the unit. Round each delivery line to halalas.
     const qty = line.qty;
     if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 ||
-        (item.unit !== 'كيلو' && qty % 1000) || !Number.isSafeInteger(qty * cents))
-      return { error: 'كمية غير صالحة، الكسور للكيلو فقط' };
+        (item.unit !== 'كيلو' && qty % 500) || !Number.isSafeInteger(qty * cents))
+      return { error: 'أدخل كمية موجبة بوحدات كاملة أو أنصاف، وللكيلو حتى ٣ منازل عشرية' };
     entries.push({ id: item.id, qty, cents, total: Math.round(qty * cents / 1000) });
   }
   return { entries };

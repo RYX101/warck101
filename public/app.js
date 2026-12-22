@@ -1235,7 +1235,7 @@ function renderCatalog() {
       <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${item.category === 'فواكه' ? 'السعر عند التوريد' : supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
       <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
       ${item.category === 'فواكه' ? fruitPriceField(item) : ''}
-      <input id="${item.id}" type="number" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
+      <input id="${item.id}" type="number" inputmode="decimal" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '0.5'}" placeholder="الكمية">
       <output></output>
     </div>`, $('#catalog'));
   for (const input of $$('#catalog input')) input.value = quantities.get(draftKey(input)) || '';
@@ -1399,8 +1399,8 @@ function orderCard(order) {
     ${groupedItems(order.lines,(line,index) => `<div class="order-row">
       <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)}${line.cents ? ' × ' + supplyMoney(line.cents) : ''}</small></div>
       ${!order.delivered && line.category === 'فواكه' ? fruitPriceField(line,true) : ''}
-      ${order.delivered ? '' : `<input required type="number" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
-        min="${line.unit === 'كيلو' ? '0.001' : '1'}" step="${line.unit === 'كيلو' ? '0.001' : '1'}"
+      ${order.delivered ? '' : `<input required type="number" inputmode="decimal" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
+        min="${line.unit === 'كيلو' ? '0.001' : '0.5'}" step="${line.unit === 'كيلو' ? '0.001' : '0.5'}"
         max="99999.999" value="${line.qty ? line.qty / 1000 : ''}">`}
       <strong>${supplyMoney(line.total)}</strong></div>`)}
     <div class="order-row"><strong>الإجمالي <output>${supplyMoney(total)}</output></strong>

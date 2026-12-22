@@ -35,7 +35,7 @@ test('monthly deliveries preserve prices, units and store separation', () => {
   const line = { id:'0', qty:2000, cents:1050 };
   const send = (lines, status=201) => request('post','',{storeId:'a',lines},status);
   send([line,line],400);
-  send([{...line,qty:500}],400);
+  send([{...line,qty:250}],400);
   send([line,{id:'1',qty:1250,cents:300}]);
   request('put','/items/:id',{cents:2000});
   send([line],409);
@@ -97,8 +97,8 @@ test('edited items display capacity, protect existing deliveries and reject dupl
   assert.equal(current.displayQuantity,'1 شدة و2 حبة');
 });
 
-test('roll, half-carton, packet and bag units can be created, edited and delivered',()=>{
-  for (const unit of ['رول','نص كرتون','بكت','كيس']) {
+test('additional supply units can be created, edited and delivered',()=>{
+  for (const unit of ['رول','نص كرتون','بكت','كيس','سلة','طرفة']) {
     const {request}=setup();
     const item=request('post','/items',{name:'صنف',unit,cents:250},201);
     assert.equal(item.unit,unit);
@@ -153,4 +153,17 @@ test('fruit sold by the bag uses the unit price supplied each time',()=>{
   assert.equal(row.unit,'كيس');
   assert.equal(row.qty,4000);
   assert.equal(row.total,5000);
+});
+
+test('half units add up at each delivery price and aggregate into packs',()=>{
+  const {request}=setup();
+  const item=request('post','/items',{name:'تفاح',unit:'سلة',category:'فواكه',pack:{unit:'كرتون',size:2}},201);
+  const send=(qty,cents)=>request('post','',{storeId:'a',lines:[{id:item.id,qty,cents}]},201);
+  send(500,2000);
+  const row=()=>request('get','/balances')[0].rows[0];
+  assert.equal(row().qty,500);
+  assert.equal(row().total,1000);
+  send(1500,1000);
+  assert.equal(row().displayQuantity,'1 كرتون');
+  assert.equal(row().total,2500);
 });
