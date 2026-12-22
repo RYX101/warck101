@@ -399,7 +399,7 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .product-group>summary{cursor:pointer}
 .product-group>summary span{float:left;min-width:28px;text-align:center;border-radius:14px;background:#fff;padding:1px 8px;font-size:14px}
 .product-group[data-group="فواكه"]>summary{background:#fff4dc;color:#754711}
-.product-group[data-group="مجمدات"]>summary{background:#eaf5ff;color:#18537c}
+.product-group[data-group="الثلاجة"]>summary{background:#eaf5ff;color:#18537c}
 .product-group[data-group="غير مصنّف"]>summary{background:#eef0f4;color:#465670}
 #orderItems .product-group .order-row{padding-inline:14px}
 #catalog .product-group .supply-line{box-shadow:none;border-radius:0;margin:0;border:0;border-top:1px solid var(--line)}
@@ -412,3 +412,6 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .document-tile .doc-open:disabled{opacity:1;cursor:default}
 .document-tile .doc-open:enabled:hover{filter:brightness(.95)}
 .document-tile .doc-open:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+#itemForm label[hidden],#priceForm label[hidden]{display:none}
+.supply-line .fruit-price,.order-row .fruit-price{display:grid;gap:5px;flex:0 1 118px;min-width:94px;font-size:13px;color:#385532}
+.fruit-price input{width:100%;background:#f8fcf6}

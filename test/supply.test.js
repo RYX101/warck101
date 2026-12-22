@@ -28,7 +28,7 @@ function setup() {
 }
 test('monthly deliveries preserve prices, units and store separation', () => {
   const {request,changeMonth} = setup();
-  const carton = { name:'برتقال', unit:'كرتون', cents:1050 };
+  const carton = { name:'توت مجمد', category:'الثلاجة', unit:'كرتون', cents:1050 };
   request('post','/items',carton,201);
   request('post','/items',carton,409);
   request('post','/items',{...carton,unit:'كيلو',cents:300},201);
@@ -97,8 +97,8 @@ test('edited items display capacity, protect existing deliveries and reject dupl
   assert.equal(current.displayQuantity,'1 شدة و2 حبة');
 });
 
-test('roll, half-carton and packet units can be created, edited and delivered',()=>{
-  for (const unit of ['رول','نص كرتون','بكت']) {
+test('roll, half-carton, packet and bag units can be created, edited and delivered',()=>{
+  for (const unit of ['رول','نص كرتون','بكت','كيس']) {
     const {request}=setup();
     const item=request('post','/items',{name:'صنف',unit,cents:250},201);
     assert.equal(item.unit,unit);
@@ -116,8 +116,41 @@ test('a manager can assign or change an item category without changing its ident
   const item={name:'توت',unit:'كيلو',cents:700,category:'فواكه'};
   request('post','/items',{...item,category:'آخر'},400);
   const created=request('post','/items',item,201);
-  const updated=request('put','/items/:id',{...item,category:'مجمدات'});
+  const updated=request('put','/items/:id',{...item,category:'الثلاجة'});
   assert.equal(created.id,updated.id);
-  assert.equal(request('get','/items')[0].category,'مجمدات');
+  assert.equal(request('get','/items')[0].category,'الثلاجة');
   request('put','/items/:id',{...item,category:'آخر'},400);
+});
+
+test('fruit prices belong to deliveries, while other categories retain catalog prices',()=>{
+  const {request}=setup();
+  const fruit={name:'مانجو',category:'فواكه',unit:'كيلو'};
+  assert.equal(request('post','/items',fruit,201).cents,null);
+  assert.equal(request('put','/items/:id',{...fruit,cents:200}).cents,null);
+  const send=(id,cents,status=201)=>request('post','',{storeId:'a',lines:[{id,qty:1500,cents}]},status);
+  for(const invalid of [null,undefined,0,-1,1.5,100000000]) send('0',invalid,400);
+  send('0',500);
+  send('0',750);
+  assert.equal(request('get','/balances')[0].total,1875);
+  assert.equal(request('get','/items')[0].cents,null);
+  for(const category of ['الثلاجة','بلاستيكات']) {
+    const item={category,unit:'كيلو',name:category};
+    request('post','/items',item,400);
+    const fixed=request('post','/items',{...item,cents:400},201);
+    send(fixed.id,450,409);
+    send(fixed.id,400);
+  }
+});
+
+test('fruit sold by the bag uses the unit price supplied each time',()=>{
+  const {request}=setup();
+  const fruit=request('post','/items',{name:'تفاح',unit:'كيس',category:'فواكه'},201);
+  for(const cents of [1000,1500]){
+    const entry=request('post','',{storeId:'a',lines:[{id:fruit.id,qty:2000,cents}]},201);
+    assert.equal(entry.lines[0].cents,cents);
+  }
+  const [row]=request('get','/balances')[0].rows;
+  assert.equal(row.unit,'كيس');
+  assert.equal(row.qty,4000);
+  assert.equal(row.total,5000);
 });

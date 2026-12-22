@@ -11,7 +11,7 @@
   <script src="/install.js" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=docbuttons1">
+  <link rel="stylesheet" href="/styles.css?v=fruit1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -69,8 +69,8 @@
         <h3>إضافة صنف</h3>
         <form id="itemForm" class="panel supply-fields">
           <label class="field">اسم الصنف<input name="name" maxlength="100" required placeholder="مثال، برتقال"></label>
-          <label class="field">قسم الصنف<select name="category" required><option value="">اختر القسم</option><option>بلاستيكات</option><option>فواكه</option><option>مجمدات</option></select></label>
-          <label class="field">الوحدة<select name="unit"><option>كرتون</option><option>حبة</option><option>كيلو</option><option>شدة</option><option>بالة</option><option>رول</option><option>نص كرتون</option><option>بكت</option></select></label>
+          <label class="field">قسم الصنف<select name="category" required><option value="">اختر القسم</option><option>بلاستيكات</option><option>فواكه</option><option>الثلاجة</option></select></label>
+          <label class="field">الوحدة<select name="unit"><option>كرتون</option><option>حبة</option><option>كيلو</option><option>شدة</option><option>بالة</option><option>رول</option><option>نص كرتون</option><option>بكت</option><option>كيس</option></select></label>
           <label class="field">سعر الوحدة بالريال<input name="price" type="number" step="0.01" min="0.01" max="999999.99" required></label>
           <div id="newPack" class="pack-fields"></div>
           <button class="primary">حفظ الصنف</button>
@@ -157,6 +157,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=docbuttons1"></script>
+  <script src="/app.js?v=fruit1"></script>
 </body>
 </html>

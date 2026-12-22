@@ -1,16 +1,17 @@
-const categories = ['بلاستيكات', 'فواكه', 'مجمدات'];
+const categories = ['بلاستيكات', 'فواكه', 'الثلاجة'];
 
 // Older items have no category. Use recognizable names without changing stored data.
 function categoryOf(item) {
+  if (item.category === 'مجمدات') return 'الثلاجة';
   if (categories.includes(item.category)) return item.category;
   const name = item.name.replace(/[أإآ]/g,'ا').replace(/ة/g,'ه');
-  if (/مجمد|مثلج|ايس كريم|ايسكريم/.test(name)) return 'مجمدات';
+  if (/مجمد|مثلج|ايس كريم|ايسكريم/.test(name)) return 'الثلاجة';
   if (/بلاستيك|كاسات|اكواب|اغطيه|شفاط|مصاصات|اكياس|ملاعق|صحون/.test(name)) return 'بلاستيكات';
   if (/^(ال)?(مانجو|مانجا|منجا|منجو|برتقال|موز|تفاح|رمان|اناناس|فراوله|عنب|بطيخ|شمام|ليمون|كيوي|افوكادو|جوافه|خوخ|يوسفي|كمثرى)(\s|$)/.test(name)) return 'فواكه';
   return '';
 }
 
-const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت'];
+const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت', 'كيس'];
 
 function validPack(pack, unit) {
   return pack == null || (units.includes(pack.unit) && pack.unit !== unit &&
@@ -33,13 +34,13 @@ function validPrice(value) {
 
 export function registerSupply(app, { auth, admin, readData, writeData, today, uid }) {
   app.get('/api/supply/items', auth, admin, (req, res) => {
-    res.json((readData().supplyItems || []).map(item=>({...item,category:categoryOf(item)})));
+    res.json((readData().supplyItems || []).map(item=>({...item,category:categoryOf(item),cents:categoryOf(item)==='فواكه'?null:item.cents})));
   });
 
   app.post('/api/supply/items', auth, admin, (req, res) => {
-    const { name, unit, cents } = req.body || {};
+    const { name, unit } = req.body || {};
     const label = typeof name === 'string' && name.trim().replace(/\s+/g, ' ');
-    if (!label || label.length > 100 || !units.includes(unit) || !validPrice(cents))
+    if (!label || label.length > 100 || !units.includes(unit))
       return res.status(400).json({ error: 'راجع اسم الصنف والوحدة والسعر' });
     const data = readData();
     const items = data.supplyItems ??= [];
@@ -48,6 +49,8 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const category = req.body.category ?? categoryOf({name:label});
     if (req.body.category !== undefined && !categories.includes(req.body.category))
       return res.status(400).json({error:'اختر قسم الصنف'});
+    const cents = category === 'فواكه' ? null : req.body.cents;
+    if (category !== 'فواكه' && !validPrice(cents)) return res.status(400).json({error:'أدخل سعر الوحدة'});
     const item = { id: uid('item'), name: label, unit, cents, category };
     if (!validPack(req.body.pack, unit)) return res.status(400).json({error:'اختر وحدة تجميع مختلفة وعددًا صحيحًا من ٢ إلى ٩٩٩٩٩'});
     if (req.body.pack) item.pack = {unit:req.body.pack.unit, size:req.body.pack.size};
@@ -60,7 +63,8 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const data = readData();
     const item = data.supplyItems?.find(i => i.id === req.params.id);
     if (!item) return res.status(404).json({ error: 'الصنف غير موجود' });
-    if (!validPrice(req.body?.cents)) return res.status(400).json({ error: 'السعر غير صالح' });
+    const category = req.body?.category ?? categoryOf(item);
+    if (category !== 'فواكه' && !validPrice(req.body?.cents)) return res.status(400).json({ error: 'السعر غير صالح' });
     const { name = item.name, unit = item.unit, pack = item.pack } = req.body;
     const label = typeof name === 'string' && name.trim().replace(/\s+/g, ' ');
     if (!label || label.length > 100 || !units.includes(unit))
@@ -82,7 +86,7 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
         }
       }
     }
-    item.category = req.body.category ?? categoryOf(item);
+    item.category = category;
     for (const line of pending) {
       line.name = label;
       line.category = item.category;
@@ -91,7 +95,7 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     item.unit = unit;
     if (pack === null) delete item.pack;
     else if (pack) item.pack = {unit:pack.unit, size:pack.size};
-    item.cents = req.body.cents;
+    item.cents = category === 'فواكه' ? null : req.body.cents;
     writeData(data);
     res.json(item);
   });
@@ -101,7 +105,7 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const data = readData();
     if (!data.stores.some(s => s.active && s.id === storeId) || !Array.isArray(lines) || !lines.length)
       return res.status(400).json({ error: 'اختر المحل والأصناف' });
-    const result = priceLines(data, lines, true);
+    const result = priceLines(data, lines);
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     const entries = result.entries;
     const delivery = { storeId, date: today(), userId: req.user.id, lines: entries };
@@ -137,7 +141,7 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
   });
 }
 
-function priceLines(data, lines, checkPrice = false) {
+function priceLines(data, lines) {
   if (!Array.isArray(lines) || !lines.length) return { error: "اختر صنفًا واحدًا على الأقل" };
   const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
   const entries = [];
@@ -147,14 +151,17 @@ function priceLines(data, lines, checkPrice = false) {
     catalog.delete(item.id);
     if (line.unit && line.unit !== item.unit)
       return { status:409, error:'تغيرت الوحدة، حدّث الصفحة وراجع الكمية' };
-    if (checkPrice && line.cents !== item.cents)
+    const fruit = categoryOf(item) === 'فواكه';
+    const cents = fruit ? line.cents : item.cents;
+    if (!validPrice(cents)) return {error:'أدخل سعر الوحدة للصنف ' + item.name};
+    if (!fruit && line.cents !== item.cents)
       return { status: 409, error: 'تغير السعر، حدّث الصفحة وراجع التوريد' };
     // Quantities are thousandths of the unit. Round each delivery line to halalas.
     const qty = line.qty;
     if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 ||
-        (item.unit !== 'كيلو' && qty % 1000) || !Number.isSafeInteger(qty * item.cents))
+        (item.unit !== 'كيلو' && qty % 1000) || !Number.isSafeInteger(qty * cents))
       return { error: 'كمية غير صالحة، الكسور للكيلو فقط' };
-    entries.push({ id: item.id, qty, cents: item.cents, total: Math.round(qty * item.cents / 1000) });
+    entries.push({ id: item.id, qty, cents, total: Math.round(qty * cents / 1000) });
   }
   return { entries };
 }
@@ -216,7 +223,8 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
           row.stores.set(order.storeId, order.storeName);
           summary.set(line.id, row);
         }
-        return { ...line, category, cents: item.cents, total: Math.round((line.qty || 0) * item.cents / 1000) };
+        const cents = category === 'فواكه' ? null : item.cents;
+        return { ...line, category, cents, total: cents ? Math.round((line.qty || 0) * cents / 1000) : 0 };
       });
       return { ...order, lines };
     });
@@ -248,7 +256,7 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     if (!data.stores.some(s => s.active && s.id === order.storeId))
       return res.status(409).json({ error: 'المحل غير نشط' });
     const lines = order.lines.map((line, i) => ({ ...line, qty: req.body?.quantities?.[i] ?? line.qty, cents: req.body?.prices?.[i] }));
-    const result = priceLines(data, lines, true);
+    const result = priceLines(data, lines);
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     order.delivered = today();
     order.lines = order.lines.map((line, i) => ({ ...line, ...result.entries[i] }));

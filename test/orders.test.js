@@ -52,7 +52,10 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
     {quantities,prices:[price],storeId:'c'},status);
   deliver(600,400,[]);
   deliver(600,400,[0]);
-  deliver(500,409);
+  assert.equal(list().orders[0].lines[0].cents,null);
+  deliver(null,400);
+  deliver(0,400);
+  data.supplyItems[0].cents = 500;
   deliver(600,200);
   deliver(600,409);
   assert.equal(data.deliveries.length,1);
@@ -88,9 +91,9 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
     {id:'f',name:'توت',unit:'كرتون',cents:1000,category:'مجمدات'});
   call('post/api/orders','worker','a',{lines:[{id:'f'},{id:'m',category:'مجمدات'},{id:'c'}]},201);
   const mixed=list();
-  assert.deepEqual(mixed.orders[0].lines.map(l=>l.category),['مجمدات','فواكه','بلاستيكات']);
+  assert.deepEqual(mixed.orders[0].lines.map(l=>l.category),['الثلاجة','فواكه','بلاستيكات']);
   assert.equal(mixed.summary.find(l=>l.name==='كاسات').category,'بلاستيكات');
   const worker=call('get/api/orders/mine','worker','a');
-  assert.deepEqual(worker.items.map(i=>i.category),['فواكه','بلاستيكات','مجمدات']);
+  assert.deepEqual(worker.items.map(i=>i.category),['فواكه','بلاستيكات','الثلاجة']);
   assert.equal(JSON.stringify(worker).includes('cents'),false);
 });

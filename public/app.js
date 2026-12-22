@@ -1200,16 +1200,45 @@ function groupedItems(list, render, container, empty = 'لا توجد أصناف
   }).join('');
 }
 
+function setupCatalogPrice(form) {
+  const {category,price} = form.elements;
+  function sync() {
+    const fruit = category.value === 'فواكه';
+    price.disabled = price.closest('label').hidden = fruit;
+    price.required = !fruit;
+    if (fruit) price.value = '';
+  }
+  category.onchange = sync;
+  sync();
+}
+setupCatalogPrice($('#itemForm'));
+
+function fruitPriceField(item, required = false) {
+  return `<label class="fruit-price">سعر ${escapeHtml(item.unit)} بالريال
+    <input type="number" inputmode="decimal" min="0.01" step="0.01" max="999999.99"
+      data-fruit="${escapeHtml(item.id)}" aria-label="سعر ${escapeHtml(item.name)}" placeholder="السعر" ${required?'required':''}></label>`;
+}
+
+function deliveryCents(item, row) {
+  const price = row.querySelector('[data-fruit]');
+  return price ? (price.validity.valid && price.value ? Math.round(price.valueAsNumber * 100) : 0) : item.cents;
+}
+
+function draftKey(input) {
+  return input.dataset.fruit ? 'price-'+input.dataset.fruit : input.dataset.line || input.id;
+}
+
 function renderCatalog() {
-  const quantities = new Map($$('#catalog input').map(input => [input.id, input.value]));
+  const quantities = new Map($$('#catalog input').map(input => [draftKey(input), input.value]));
   $('#catalog').innerHTML = groupedItems(supplyItems,item => `
     <div class="panel supply-line">
-      <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
+      <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${item.category === 'فواكه' ? 'السعر عند التوريد' : supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
       <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
+      ${item.category === 'فواكه' ? fruitPriceField(item) : ''}
       <input id="${item.id}" type="number" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '1'}" placeholder="الكمية">
       <output></output>
     </div>`, $('#catalog'));
-  for (const input of $$('#catalog input')) input.value = quantities.get(input.id) || '';
+  for (const input of $$('#catalog input')) input.value = quantities.get(draftKey(input)) || '';
   updateDelivery();
 }
 
@@ -1219,9 +1248,13 @@ function updateDelivery() {
   for (const item of supplyItems) {
     const input = document.getElementById(item.id);
     const qty = input.validity.valid ? Math.round(Number(input.value) * 1000) : 0;
-    const amount = Math.round(item.cents * qty / 1000);
-    input.nextElementSibling.textContent = supplyMoney(amount);
-    if (qty) lines.push({ id: item.id, unit:item.unit, qty, cents: item.cents });
+    const row = input.closest('.supply-line');
+    const price = row.querySelector('[data-fruit]');
+    if (price) price.required = qty > 0;
+    const cents = deliveryCents(item,row);
+    const amount = Math.round(cents * qty / 1000);
+    input.nextElementSibling.textContent = qty && !cents ? 'أدخل السعر' : supplyMoney(amount);
+    if (qty) lines.push({ id: item.id, unit:item.unit, qty, cents });
     total += amount;
   }
   $('#deliveryTotal').textContent = 'الإجمالي ' + supplyMoney(total);
@@ -1257,13 +1290,14 @@ $('#itemForm').onsubmit = async event => {
   event.preventDefault();
   const form = event.target;
   const body = Object.fromEntries(new FormData(form));
-  body.cents = Math.round(Number(body.price) * 100);
+  if (body.category !== 'فواكه') body.cents = Math.round(Number(body.price) * 100);
   body.pack = readPack($('#newPack'));
   try {
     const item = await api('/api/supply/items', { method: 'POST', body: JSON.stringify(body) });
     supplyItems.push(item);
     form.reset();
     baseUnit.onchange();
+    categorySelect.onchange();
     renderCatalog();
     toast('تم حفظ الصنف');
   } catch (error) { toast(error.message); }
@@ -1282,13 +1316,14 @@ $('#catalog').onclick = event => {
     <button class="primary">حفظ التعديل</button></form>`);
   const form = $('#priceForm');
   form.elements.category.value = item.category || '';
+  setupCatalogPrice(form);
   const unitField = form.elements.unit;
   unitField.value = item.unit;
   unitField.onchange = () => packFields($('#editPack'),unitField.value,unitField.value === item.unit ? item.pack : null);
   unitField.onchange();
   form.onsubmit = async e => {
     e.preventDefault();
-    const cents = Math.round(Number(form.elements.price.value) * 100);
+    const cents = form.elements.price.disabled ? null : Math.round(Number(form.elements.price.value) * 100);
     const body = {name:form.elements.namedItem('name').value, category:form.elements.category.value, unit:unitField.value, cents, pack:readPack($('#editPack'))};
     try {
       const saved = await api('/api/supply/items/' + item.id, { method: 'PUT', body: JSON.stringify(body) });
@@ -1305,7 +1340,7 @@ $('#deliveryForm').oninput = updateDelivery;
 $('#deliveryForm').onsubmit = async event => {
   event.preventDefault();
   const lines = updateDelivery();
-  if (sendingDelivery || !lines.length) return;
+  if (sendingDelivery || !lines.length || !event.target.reportValidity()) return;
   sendingDelivery = true;
   updateDelivery();
   try {
@@ -1362,7 +1397,8 @@ function orderCard(order) {
     <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
       <small>${escapeHtml(order.date)}</small></div>
     ${groupedItems(order.lines,(line,index) => `<div class="order-row">
-      <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)} × ${supplyMoney(line.cents)}</small></div>
+      <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)}${line.cents ? ' × ' + supplyMoney(line.cents) : ''}</small></div>
+      ${!order.delivered && line.category === 'فواكه' ? fruitPriceField(line,true) : ''}
       ${order.delivered ? '' : `<input required type="number" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
         min="${line.unit === 'كيلو' ? '0.001' : '1'}" step="${line.unit === 'كيلو' ? '0.001' : '1'}"
         max="99999.999" value="${line.qty ? line.qty / 1000 : ''}">`}
@@ -1380,7 +1416,7 @@ async function loadOrders() {
     const { orders, summary } = await api('/api/orders');
     if (version !== ordersVersion) return;
     const drafts = new Map($$('#ordersList [data-deliver]').map(button => [
-      button.dataset.deliver, new Map([...button.closest('.order-card').querySelectorAll('input')].map(input => [input.dataset.line,input.value]))
+      button.dataset.deliver, new Map([...button.closest('.order-card').querySelectorAll('input')].map(input => [draftKey(input),input.value]))
     ]));
     const pending = orders.filter(o => !o.delivered);
     $('#ordersList').innerHTML = pending.map(orderCard).join('') || '<div class="panel empty">لا توجد طلبات بانتظار التنزيل</div>';
@@ -1405,28 +1441,29 @@ async function loadOrders() {
     for (const button of $$('#ordersList button')) {
       const order = pending.find(o => o.id === button.dataset.deliver);
       const card = button.closest('.order-card');
-      const inputs = [...card.querySelectorAll('input')].sort((a,b)=>Number(a.dataset.index)-Number(b.dataset.index));
+      const inputs = [...card.querySelectorAll('input[data-index]')].sort((a,b)=>Number(a.dataset.index)-Number(b.dataset.index));
       function updateTotals() {
         let total = 0;
         for (const [i, input] of inputs.entries()) {
           const qty = input.validity.valid ? Math.round(input.valueAsNumber * 1000) : 0;
-          const amount = Math.round(qty * order.lines[i].cents / 1000);
+          const amount = Math.round(qty * deliveryCents(order.lines[i],input.closest('.order-row')) / 1000);
           input.nextElementSibling.textContent = supplyMoney(amount);
           total += amount;
         }
         card.querySelector('output').textContent = supplyMoney(total);
       }
       const draft = drafts.get(order.id);
-      if (draft) inputs.forEach(input => { input.value = draft.get(input.dataset.line) ?? ''; });
+      if (draft) card.querySelectorAll('input').forEach(input => { input.value = draft.get(draftKey(input)) ?? ''; });
       updateTotals();
       card.oninput = updateTotals;
       button.onclick = async () => {
-        if (!inputs.every(input => input.reportValidity())) return;
+        if (![...card.querySelectorAll('input')].every(input => input.reportValidity())) return;
+        const prices = inputs.map((input,i) => deliveryCents(order.lines[i],input.closest('.order-row')));
         const quantities = inputs.map(input => Math.round(input.valueAsNumber * 1000));
         button.disabled = true;
         try {
           const result = await api('/api/orders/' + order.id + '/deliver', {
-            method:'POST', body:JSON.stringify({ quantities, prices:order.lines.map(l => l.cents) })
+            method:'POST', body:JSON.stringify({ quantities, prices })
           });
           $('#balanceMonth').value = result.date.slice(0, 7);
           viewRefreshTimes.delete('stores');
