@@ -1445,9 +1445,11 @@ $('#refreshOrders').onclick = loadOrders;
 
 function documentTiles(list = []) {
   return `<div class="document-grid">${list.map(d => `
-    <div class="document-tile ${d.alert ? (d.days <= 0 ? 'expired' : 'due') : ''}">
-      <strong>${escapeHtml(d.label)}</strong>
-      ${d.photoUrl ? `<button type="button" class="doc-thumbnail" aria-label="تكبير صورة ${escapeHtml(d.label)}"><img loading="lazy" alt="صورة ${escapeHtml(d.label)}" src="${escapeHtml(d.photoUrl)}"></button>` : ''}
+    <div class="document-tile ${d.days == null ? 'undated' : d.days < 0 ? 'expired' : 'valid'}">
+      <button type="button" class="doc-open" ${d.photoUrl ? `data-photo="${escapeHtml(d.photoUrl)}" aria-haspopup="dialog" aria-label="عرض صورة ${escapeHtml(d.label)}"` : 'disabled'}>
+        ${escapeHtml(d.label)}
+      </button>
+      ${d.photoUrl ? '' : '<small>لا توجد صورة</small>'}
       <span>${escapeHtml(d.text)}</span>
       ${d.date ? `<time dir="ltr">${escapeHtml(d.date)}</time>` : ''}
     </div>`).join('')}</div>`;
@@ -1490,10 +1492,10 @@ $('#documentAlerts').onclick = async event => {
   }
 };
 document.addEventListener('click', event => {
-  const thumb = event.target.closest('.doc-thumbnail');
-  if (!thumb) return;
-  const image = thumb.querySelector('img');
-  openModal(image.alt,`<img class="doc-full" src="${escapeHtml(image.src)}" alt="${escapeHtml(image.alt)}">`);
+  const button = event.target.closest('.doc-open[data-photo]');
+  if (!button) return;
+  const title = 'صورة ' + button.textContent.trim();
+  openModal(title,`<img class="doc-full" src="${escapeHtml(button.dataset.photo)}" alt="${escapeHtml(title)}">`);
 });
 $('#employeesContent').addEventListener('change', async event => {
   const input = event.target;
