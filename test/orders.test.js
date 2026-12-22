@@ -100,8 +100,8 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   let status=200;
   routes.get('post/api/orders/:id/deliver').handle({
     params:{id:pending.id},user:{id:'manager'},
-    body:{quantities:[500,250,1500],prices:[1000,800,150]}
+    body:{quantities:["1/6",250,1500],prices:[1000,800,150]}
   },{status(code){status=code;return this;},json(){}});
   assert.equal(status,200);
-  assert.deepEqual(data.deliveries.at(-1).lines.map(l=>l.total),[500,200,225]);
+  assert.deepEqual(data.deliveries.at(-1).lines.map(l=>l.total),[167,200,225]);
 });

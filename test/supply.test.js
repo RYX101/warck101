@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerSupply } from '../supply.js';
 
-function setup() {
+function setup(ids = ['a','b']) {
   let date = '2026-12-01';
-  const data = { stores: ['a','b'].map(id => ({ id, name:id, active:true })) };
+  const data = { stores: ids.map(id => ({ id, name:id, active:true })) };
   const routes = {};
   const app = {};
   for (const method of ['get','post','put']) {
@@ -35,7 +35,7 @@ test('monthly deliveries preserve prices, units and store separation', () => {
   const line = { id:'0', qty:2000, cents:1050 };
   const send = (lines, status=201) => request('post','',{storeId:'a',lines},status);
   send([line,line],400);
-  send([{...line,qty:250}],400);
+  send([{...line,qty:0}],400);
   send([line,{id:'1',qty:1250,cents:300}]);
   request('put','/items/:id',{cents:2000});
   send([line],409);
@@ -166,4 +166,40 @@ test('half units add up at each delivery price and aggregate into packs',()=>{
   send(1500,1000);
   assert.equal(row().displayQuantity,'1 كرتون');
   assert.equal(row().total,2500);
+});
+
+test('six equal shares across stores conserve one bag and its price',()=>{
+  const ids=['a','b','c','d','e','f'];
+  const {request}=setup(ids);
+  const {id}=request('post','/items',{name:'تفاح',category:'فواكه',unit:'كيس'},201);
+  const send=(storeId,qty,status=201)=>request('post','',{storeId,lines:[{id,qty,cents:1000}]},status);
+  for(const invalid of ['1/0','0/6','-1/6','1/2/3','1/1001','1.5/3']) send('a',invalid,400);
+  ids.forEach((store,i)=>send(store,i%2?'١/٦':'1/6'));
+  const stores=request('get','/balances');
+  assert.ok(stores.every(s=>s.rows[0].displayQuantity==='1/6 كيس'));
+  assert.equal(stores.reduce((n,s)=>n+s.total,0),1000);
+  for(let i=0;i<5;i++) send('a','1/6');
+  const row=request('get','/balances')[0].rows[0];
+  assert.equal(row.qty,1000);
+  assert.equal(row.displayQuantity,'1 كيس');
+});
+
+test('mixed shares and decimal quantities combine into whole cartons',()=>{
+  const {request}=setup();
+  const {id}=request('post','/items',{name:'كاسات',unit:'شدة',cents:300,pack:{unit:'كرتون',size:2}},201);
+  for(const qty of [1500,'1/3','1/6']) request('post','',{storeId:'a',lines:[{id,qty,cents:300}]},201);
+  assert.equal(request('get','/balances')[0].rows[0].displayQuantity,'1 كرتون');
+});
+
+test('six separate orange deliveries of one sixth become one carton in the same store row',()=>{
+  const {request}=setup();
+  const {id}=request('post','/items',{name:'برتقال',category:'فواكه',unit:'كرتون'},201);
+  for(const quantity of ['1/6','1/3','1/2','2/3','5/6','1']){
+    request('post','',{storeId:'a',lines:[{id,qty:'1/6',cents:1000}]},201);
+    const [store,other]=request('get','/balances');
+    assert.equal(store.rows.length,1);
+    assert.equal(store.rows[0].displayQuantity,quantity+' كرتون');
+    assert.equal(other.rows.length,0);
+  }
+  assert.equal(request('get','/balances')[0].total,1000);
 });

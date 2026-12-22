@@ -18,16 +18,59 @@ function validPack(pack, unit) {
     Number.isSafeInteger(pack.size) && pack.size >= 2 && pack.size <= 99999);
 }
 
-function displayBalance(row, pack) {
-  if (!pack) return row;
-  row.packInfo = 'كل ' + pack.unit + ' = ' + pack.size + ' ' + row.unit;
-  if (row.qty < pack.size * 1000) return row;
-  const size = pack.size * 1000;
-  const full = Math.floor(row.qty / size);
-  const rest = (row.qty % size) / 1000;
-  return { ...row, displayQuantity: full + ' ' + pack.unit + (rest ? ' و' + rest + ' ' + row.unit : '') };
+function ratio(n,d) {
+  let a=n, b=d;
+  while (b) [a,b]=[b,a%b];
+  return {n:n/a,d:d/a};
 }
 
+function fraction(value) {
+  if (typeof value !== 'string' || value.length > 32) return null;
+  const match = value.trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
+    .match(/^(\d{1,8})\s*[/⁄]\s*(\d{1,4})$/);
+  if (!match) return null;
+  const n=Number(match[1]), d=Number(match[2]);
+  if (!n || !d || d>1000 || n>=100000*d) return null;
+  return ratio(BigInt(n),BigInt(d));
+}
+
+function addQuantity(row,line) {
+  const a=row.exact, b=fraction(line.fraction) || ratio(BigInt(line.qty),1000n);
+  row.exact=ratio(a.n*b.d+b.n*a.d,a.d*b.d);
+  row.hasFraction ||= !!line.fraction;
+}
+
+function displayBalance({exact,hasFraction,pack,...row}) {
+  const {n,d}=exact;
+  // Keep a numeric approximation for older clients even with large common denominators.
+  row.qty=Number((n*1000000000000n+d/2n)/d)/1e9;
+  if (pack) row.packInfo = 'كل ' + pack.unit + ' = ' + pack.size + ' ' + row.unit;
+  const full=pack ? n/(d*BigInt(pack.size)) : 0n;
+  const rest=full ? n%(d*BigInt(pack.size)) : n;
+  if (!full && !hasFraction) return row;
+  const parts=[];
+  if (full) parts.push(full+' '+pack.unit);
+  if (rest) {
+    const amount=hasFraction && d!==1n ? rest+'/'+d : Number(rest)/Number(d);
+    parts.push(amount+' '+row.unit);
+  }
+  row.displayQuantity=parts.join(' و');
+  return row;
+}
+
+// Carry the rounding difference between equal shares at one price for the month.
+function shareCost(data, item, cents, share, month) {
+  let count=0;
+  for (const delivery of data.deliveries || []) {
+    if (!delivery.date.startsWith(month)) continue;
+    for (const line of delivery.lines) {
+      if (line.id===item.id && (!line.unit || line.unit===item.unit) &&
+          line.cents===cents && line.fraction===share.n+'/'+share.d) count++;
+    }
+  }
+  const rounded=k=>(BigInt(k)*share.n*BigInt(cents)+share.d/2n)/share.d;
+  return Number(rounded(count+1)-rounded(count));
+}
 function validPrice(value) {
   return Number.isSafeInteger(value) && value > 0 && value <= 99999999;
 }
@@ -105,10 +148,11 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
     const data = readData();
     if (!data.stores.some(s => s.active && s.id === storeId) || !Array.isArray(lines) || !lines.length)
       return res.status(400).json({ error: 'اختر المحل والأصناف' });
-    const result = priceLines(data, lines);
+    const date = today();
+    const result = priceLines(data, lines, date.slice(0,7));
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
     const entries = result.entries;
-    const delivery = { storeId, date: today(), userId: req.user.id, lines: entries };
+    const delivery = { storeId, date, userId: req.user.id, lines: entries };
     (data.deliveries ??= []).push(delivery);
     writeData(data);
     res.status(201).json(delivery);
@@ -130,18 +174,18 @@ export function registerSupply(app, { auth, admin, readData, writeData, today, u
         const unit = line.unit || item.unit;
         const key = line.id + ':' + unit;
         const pack = unit === item.unit ? item.pack : line.pack;
-        const row = store.rows.get(key) || { name:item.name, unit, pack, qty: 0, total: 0 };
-        row.qty += line.qty;
+        const row = store.rows.get(key) || { name:item.name, unit, pack, exact:{n:0n,d:1n}, total: 0 };
+        addQuantity(row,line);
         row.total += line.total;
         store.total += line.total;
         store.rows.set(key, row);
       }
     }
-    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows.values()].map(({pack,...row}) => displayBalance(row, pack)) })));
+    res.json([...stores.values()].map(s => ({ ...s, rows: [...s.rows.values()].map(displayBalance) })));
   });
 }
 
-function priceLines(data, lines) {
+function priceLines(data, lines, month) {
   if (!Array.isArray(lines) || !lines.length) return { error: "اختر صنفًا واحدًا على الأقل" };
   const catalog = new Map(data.supplyItems?.map(i => [i.id, i]));
   const entries = [];
@@ -156,11 +200,17 @@ function priceLines(data, lines) {
     if (!validPrice(cents)) return {error:'أدخل سعر الوحدة للصنف ' + item.name};
     if (!fruit && line.cents !== item.cents)
       return { status: 409, error: 'تغير السعر، حدّث الصفحة وراجع التوريد' };
-    // Quantities are thousandths of the unit. Round each delivery line to halalas.
+    // Decimal input uses existing thousandths. Preserve slash input exactly.
+    const share = fraction(line.qty);
+    if (share) {
+      const qty = Number(share.n * 1000n) / Number(share.d);
+      entries.push({id:item.id,qty,fraction:share.n+'/'+share.d,cents,
+        total:shareCost(data,item,cents,share,month)});
+      continue;
+    }
     const qty = line.qty;
-    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 ||
-        (item.unit !== 'كيلو' && qty % 500) || !Number.isSafeInteger(qty * cents))
-      return { error: 'أدخل كمية موجبة بوحدات كاملة أو أنصاف، وللكيلو حتى ٣ منازل عشرية' };
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > 99999999 || !Number.isSafeInteger(qty * cents))
+      return { error: 'أدخل كمية موجبة مثل 0.5 أو 1/6' };
     entries.push({ id: item.id, qty, cents, total: Math.round(qty * cents / 1000) });
   }
   return { entries };
@@ -256,9 +306,10 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
     if (!data.stores.some(s => s.active && s.id === order.storeId))
       return res.status(409).json({ error: 'المحل غير نشط' });
     const lines = order.lines.map((line, i) => ({ ...line, qty: req.body?.quantities?.[i] ?? line.qty, cents: req.body?.prices?.[i] }));
-    const result = priceLines(data, lines);
+    const date = today();
+    const result = priceLines(data, lines, date.slice(0,7));
     if (result.error) return res.status(result.status || 400).json({ error: result.error });
-    order.delivered = today();
+    order.delivered = date;
     order.lines = order.lines.map((line, i) => ({ ...line, ...result.entries[i] }));
     (data.deliveries ??= []).push({ orderId: order.id, storeId: order.storeId,
       date: order.delivered, userId: req.user.id, lines: result.entries });

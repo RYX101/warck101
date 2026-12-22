@@ -1235,11 +1235,34 @@ function renderCatalog() {
       <label for="${item.id}"><strong>${escapeHtml(item.name)}</strong><small>${item.category === 'فواكه' ? 'السعر عند التوريد' : supplyMoney(item.cents)} / ${item.unit}</small>${item.pack ? `<small>كل ${item.pack.size} ${item.unit} = ١ ${item.pack.unit}</small>` : ""}</label>
       <button type="button" class="secondary" data-price="${item.id}">تعديل الصنف</button>
       ${item.category === 'فواكه' ? fruitPriceField(item) : ''}
-      <input id="${item.id}" type="number" inputmode="decimal" min="0" max="99999.999" step="${item.unit === 'كيلو' ? '0.001' : '0.5'}" placeholder="الكمية">
+      <input id="${item.id}" type="text" dir="ltr" maxlength="32" aria-label="كمية ${escapeHtml(item.name)}" placeholder="الكمية">
       <output></output>
     </div>`, $('#catalog'));
   for (const input of $$('#catalog input')) input.value = quantities.get(draftKey(input)) || '';
   updateDelivery();
+}
+
+function readQuantity(input) {
+  const value = input.value.trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
+    .replace('٫','.').replace('⁄','/');
+  input.setCustomValidity('');
+  if (!value && !input.required) return 0;
+  const parts = value.match(/^(\d{1,8})\s*\/\s*(\d{1,4})$/);
+  if (parts) {
+    const n=Number(parts[1]), d=Number(parts[2]);
+    if (n>0 && d>0 && d<=1000 && n<100000*d) return n+'/'+d;
+  } else if (/^(?:\d{1,5}(?:\.\d{0,3})?|\.\d{1,3})$/.test(value)) {
+    const qty=Math.round(Number(value)*1000);
+    if (qty || !input.required) return qty;
+  }
+  input.setCustomValidity('أدخل كمية مثل 0.5 أو 1/6 بمقام من 1 إلى 1000');
+  return 0;
+}
+
+function lineCost(qty,cents) {
+  if (typeof qty==='number') return Math.round(cents*qty/1000);
+  const [n,d]=qty.split('/').map(Number);
+  return Math.round(cents*n/d);
 }
 
 function updateDelivery() {
@@ -1247,17 +1270,17 @@ function updateDelivery() {
   const lines = [];
   for (const item of supplyItems) {
     const input = document.getElementById(item.id);
-    const qty = input.validity.valid ? Math.round(Number(input.value) * 1000) : 0;
+    const qty = readQuantity(input);
     const row = input.closest('.supply-line');
     const price = row.querySelector('[data-fruit]');
-    if (price) price.required = qty > 0;
+    if (price) price.required = !!qty;
     const cents = deliveryCents(item,row);
-    const amount = Math.round(cents * qty / 1000);
-    input.nextElementSibling.textContent = qty && !cents ? 'أدخل السعر' : supplyMoney(amount);
+    const amount = lineCost(qty,cents);
+    input.nextElementSibling.textContent = !input.validity.valid ? 'راجع الكمية' : qty && !cents ? 'أدخل السعر' : supplyMoney(amount);
     if (qty) lines.push({ id: item.id, unit:item.unit, qty, cents });
     total += amount;
   }
-  $('#deliveryTotal').textContent = 'الإجمالي ' + supplyMoney(total);
+  $('#deliveryTotal').textContent = (lines.some(l=>typeof l.qty==='string') ? 'الإجمالي التقريبي ' : 'الإجمالي ') + supplyMoney(total);
   $('#deliveryForm button.primary').disabled = sendingDelivery || !lines.length;
   return lines;
 }
@@ -1397,11 +1420,9 @@ function orderCard(order) {
     <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
       <small>${escapeHtml(order.date)}</small></div>
     ${groupedItems(order.lines,(line,index) => `<div class="order-row">
-      <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? line.qty / 1000 : ''} ${escapeHtml(line.unit)}${line.cents ? ' × ' + supplyMoney(line.cents) : ''}</small></div>
+      <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? escapeHtml(line.fraction || line.qty / 1000) : ''} ${escapeHtml(line.unit)}${line.cents ? ' × ' + supplyMoney(line.cents) : ''}</small></div>
       ${!order.delivered && line.category === 'فواكه' ? fruitPriceField(line,true) : ''}
-      ${order.delivered ? '' : `<input required type="number" inputmode="decimal" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية"
-        min="${line.unit === 'كيلو' ? '0.001' : '0.5'}" step="${line.unit === 'كيلو' ? '0.001' : '0.5'}"
-        max="99999.999" value="${line.qty ? line.qty / 1000 : ''}">`}
+      ${order.delivered ? '' : `<input required type="text" dir="ltr" maxlength="32" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية" value="${line.qty ? line.qty / 1000 : ''}">`}
       <strong>${supplyMoney(line.total)}</strong></div>`)}
     <div class="order-row"><strong>الإجمالي <output>${supplyMoney(total)}</output></strong>
       ${order.delivered ? `<small>تم التنزيل ${escapeHtml(order.delivered)}</small>` :
@@ -1445,21 +1466,22 @@ async function loadOrders() {
       function updateTotals() {
         let total = 0;
         for (const [i, input] of inputs.entries()) {
-          const qty = input.validity.valid ? Math.round(input.valueAsNumber * 1000) : 0;
-          const amount = Math.round(qty * deliveryCents(order.lines[i],input.closest('.order-row')) / 1000);
+          const qty = readQuantity(input);
+          const amount = lineCost(qty,deliveryCents(order.lines[i],input.closest('.order-row')));
           input.nextElementSibling.textContent = supplyMoney(amount);
           total += amount;
         }
-        card.querySelector('output').textContent = supplyMoney(total);
+        card.querySelector('output').textContent = (inputs.some(i=>/[/⁄]/.test(i.value)) ? '≈ ' : '') + supplyMoney(total);
       }
       const draft = drafts.get(order.id);
       if (draft) card.querySelectorAll('input').forEach(input => { input.value = draft.get(draftKey(input)) ?? ''; });
       updateTotals();
       card.oninput = updateTotals;
       button.onclick = async () => {
+        updateTotals();
         if (![...card.querySelectorAll('input')].every(input => input.reportValidity())) return;
         const prices = inputs.map((input,i) => deliveryCents(order.lines[i],input.closest('.order-row')));
-        const quantities = inputs.map(input => Math.round(input.valueAsNumber * 1000));
+        const quantities = inputs.map(readQuantity);
         button.disabled = true;
         try {
           const result = await api('/api/orders/' + order.id + '/deliver', {
