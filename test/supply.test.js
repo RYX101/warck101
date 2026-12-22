@@ -97,8 +97,8 @@ test('edited items display capacity, protect existing deliveries and reject dupl
   assert.equal(current.displayQuantity,'1 شدة و2 حبة');
 });
 
-test('roll and half-carton units can be created, edited and delivered',()=>{
-  for (const unit of ['رول','نص كرتون']) {
+test('roll, half-carton and packet units can be created, edited and delivered',()=>{
+  for (const unit of ['رول','نص كرتون','بكت']) {
     const {request}=setup();
     const item=request('post','/items',{name:'صنف',unit,cents:250},201);
     assert.equal(item.unit,unit);

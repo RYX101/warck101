@@ -1,4 +1,4 @@
-const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون'];
+const units = ['كرتون', 'حبة', 'كيلو', 'شدة', 'بالة', 'رول', 'نص كرتون', 'بكت'];
 
 function validPack(pack, unit) {
   return pack == null || (units.includes(pack.unit) && pack.unit !== unit &&
