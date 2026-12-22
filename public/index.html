@@ -11,7 +11,7 @@
   <script src="/install.js" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=shares1">
+  <link rel="stylesheet" href="/styles.css?v=finditem1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -59,11 +59,16 @@
       </section>
       <section id="ordersView" class="view">
         <div class="toolbar"><h3>طلبات العمال</h3><button class="secondary" id="refreshOrders">تحديث الطلبات</button></div>
+        <div class="item-search">
+          <input type="search" id="managerSearch" aria-label="بحث باسم الصنف" placeholder="ابحث باسم الصنف…" autocomplete="off" enterkeyhint="search">
+          <button class="secondary" type="button" hidden>مسح البحث</button>
+        </div>
+        <small class="search-status" id="managerMatches" role="status"></small>
         <p class="muted">يمكن إدخال الكمية ككسر مثل <bdi>1/6</bdi> لسدس وحدة.</p>
         <div id="ordersList"></div>
         <details class="panel supply-balance"><summary>الطلبات المنزّلة</summary><div id="completedOrders"></div></details>
         <h3>ملخص الطلبات بانتظار التنزيل</h3>
-        <div id="ordersSummary" class="panel"></div>
+        <div id="ordersSummary" class="panel"></div><small class="search-status" id="summaryMatches"></small>
         <button type="button" class="secondary full" id="clearOrdersSummary" hidden>محو الملخص</button>
       </section>
       <section id="supplyView" class="view">
@@ -136,6 +141,11 @@
     </section>
     <section class="panel worker-orders">
       <div class="toolbar"><h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 7 4.5V10l-5 2.5v6L12 23l10-4.5v-6L17 10V4.5ZM7 4.5 12 7l5-2.5M12 7v5.5L7 10m5 2.5 5-2.5M2 12.5 12 17l10-4.5M12 17v6"/></svg>طلب بضائع</h3><button class="secondary" id="refreshMine"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-1 6"/></svg>تحديث</button></div>
+        <div class="item-search">
+          <input type="search" id="workerSearch" aria-label="بحث باسم الصنف" placeholder="ابحث باسم الصنف…" autocomplete="off" enterkeyhint="search">
+          <button class="secondary" type="button" hidden>مسح البحث</button>
+        </div>
+        <small class="search-status" id="workerMatches" role="status"></small>
       <form id="orderForm">
         <p class="muted">اختر الأصناف من قسم واحد أو أكثر، ثم أرسل الطلب.</p>
         <div id="orderItems"></div>
@@ -158,6 +168,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=shares1"></script>
+  <script src="/app.js?v=finditem1"></script>
 </body>
 </html>

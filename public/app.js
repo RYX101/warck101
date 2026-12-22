@@ -1189,7 +1189,7 @@ function groupedItems(list, render, container, empty = 'لا توجد أصناف
     if (!groups.has(name)) groups.set(name,[]);
     groups.get(name).push({item,index});
   });
-  const previous = new Map(container ? [...container.querySelectorAll('details.product-group')].map(el=>[el.dataset.group,el.open]) : []);
+  const previous = new Map(container ? [...container.querySelectorAll('details.product-group')].map(el=>[el.dataset.group,el.dataset.wasOpen === undefined ? el.open : el.dataset.wasOpen === 'true']) : []);
   return [...groups].map(([name,entries])=>{
     const content = entries.map(({item,index})=>render(item,index)).join('');
     if (!container) return entries.length ? `<h4 class="line-category">${name}</h4>${content}` : '';
@@ -1377,6 +1377,86 @@ $('#deliveryForm').onsubmit = async event => {
   finally { sendingDelivery = false; updateDelivery(); }
 };
 
+function normalizeItemName(value) {
+  return value.toLowerCase().replace(/[\u064b-\u065fـ\u0670]/g,'')
+    .replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي')
+    .replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).trim();
+}
+function itemMatcher(field) {
+  const words = normalizeItemName(field.value).split(/\s+/).filter(Boolean);
+  field.nextElementSibling.hidden = !field.value;
+  return words.length ? row => {
+    const name = normalizeItemName(row.dataset.product);
+    return words.every(word=>name.includes(word));
+  } : null;
+}
+function searchWorkerItems() {
+  const match = itemMatcher($('#workerSearch'));
+  let count = 0;
+  for (const group of $$('#orderItems .product-group')) {
+    const rows = [...group.querySelectorAll('[data-product]')];
+    let shown = 0;
+    for (const row of rows) {
+      row.hidden = !!match && !match(row);
+      if (!row.hidden) shown++;
+    }
+    count += shown;
+    group.querySelector('summary span').textContent = shown;
+    group.hidden = !!match && !shown;
+    if (match) {
+      group.dataset.wasOpen ??= String(group.open);
+      group.open = !!shown;
+    } else if (group.dataset.wasOpen !== undefined) {
+      group.open = group.dataset.wasOpen === 'true';
+      delete group.dataset.wasOpen;
+    }
+  }
+  $('#workerMatches').textContent = match ? (count ? 'الأصناف المطابقة · '+count : 'لا يوجد صنف بهذا الاسم') : '';
+  const selected = $$('#orderItems input:checked').length;
+  $('#orderForm button').textContent = selected ? 'إرسال الطلب ('+selected+')' : 'إرسال الطلب';
+}
+function searchManagerOrders() {
+  const match = itemMatcher($('#managerSearch'));
+  function filterCards(root) {
+    let count = 0;
+    for (const card of $$(root+' .order-card')) {
+      let found = false;
+      for (const row of card.querySelectorAll('[data-product]')) {
+        const hit = !!match && match(row);
+        row.classList.toggle('search-hit',hit);
+        if (hit) found = true;
+      }
+      card.hidden = !!match && !found;
+      if (found) count++;
+    }
+    return count;
+  }
+  const pending = filterCards('#ordersList');
+  const completed = filterCards('#completedOrders');
+  $('#managerMatches').textContent = !match ? '' : pending || completed
+    ? 'طلبات بانتظار التنزيل · '+pending+'   |   طلبات منزّلة · '+completed
+    : 'لا توجد طلبات بهذا الصنف';
+  const summary = $('#ordersSummary');
+  let heading;
+  for (const child of summary.children) {
+    if (child.matches('.line-category')) {
+      heading = child;
+      heading.hidden = !!match;
+    } else if (child.hasAttribute('data-product')) {
+      child.hidden = !!match && !match(child);
+      if (!child.hidden && heading) heading.hidden = false;
+    }
+  }
+  $('#summaryMatches').textContent = match && !summary.querySelector('[data-product]:not([hidden])') ? 'لا توجد نتائج في الملخص' : '';
+  $('#clearOrdersSummary').hidden = !!match || !summary.querySelector('[data-product]');
+}
+for (const [id,filter] of [['workerSearch',searchWorkerItems],['managerSearch',searchManagerOrders]]) {
+  const field = $('#'+id);
+  field.oninput = filter;
+  field.nextElementSibling.onclick = () => { field.value=''; filter(); field.focus(); };
+}
+$('#orderItems').addEventListener('change',searchWorkerItems);
+
 let mineVersion = 0;
 async function loadMyOrders() {
   const version = ++mineVersion;
@@ -1386,9 +1466,10 @@ async function loadMyOrders() {
     if (version !== mineVersion) return;
     const selected = new Set($$('#orderItems input:checked').map(i => i.dataset.item));
     $('#orderItems').innerHTML = groupedItems(items,item => `
-      <label class="order-row"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
+      <label class="order-row" data-product="${escapeHtml(item.name)}"><strong>${escapeHtml(item.name)} <small>· ${escapeHtml(item.unit)}</small></strong>
         <input type="checkbox" data-item="${escapeHtml(item.id)}" ${selected.has(item.id) ? 'checked' : ''}>
       </label>`, $('#orderItems'));
+    searchWorkerItems();
     submit.disabled = !items.length || !workerAttendanceStores.length;
     $('#myOrders').innerHTML = orders.map(o => `
       <details class="employee-fold"><summary>${escapeHtml(o.storeName)} · ${escapeHtml(o.date)}
@@ -1408,6 +1489,8 @@ $('#orderForm').onsubmit = async event => {
   try {
     await api('/api/orders', { method:'POST', body:JSON.stringify({ lines }) });
     for (const input of $$('#orderItems input')) input.checked = false;
+    $('#workerSearch').value = '';
+    searchWorkerItems();
     toast('تم إرسال الطلب للمدير');
     await loadMyOrders();
   } catch (error) { toast(error.message); }
@@ -1419,7 +1502,7 @@ function orderCard(order) {
   return `<article class="panel order-card">
     <div class="order-row"><div><strong>${escapeHtml(order.worker)}</strong> · ${escapeHtml(order.storeName)}</div>
       <small>${escapeHtml(order.date)}</small></div>
-    ${groupedItems(order.lines,(line,index) => `<div class="order-row">
+    ${groupedItems(order.lines,(line,index) => `<div class="order-row" data-product="${escapeHtml(line.name)}">
       <div><strong>${escapeHtml(line.name)}</strong><small>${order.delivered ? escapeHtml(line.fraction || line.qty / 1000) : ''} ${escapeHtml(line.unit)}${line.cents ? ' × ' + supplyMoney(line.cents) : ''}</small></div>
       ${!order.delivered && line.category === 'فواكه' ? fruitPriceField(line,true) : ''}
       ${order.delivered ? '' : `<input required type="text" dir="ltr" maxlength="32" data-index="${index}" data-line="${escapeHtml(line.id)}" aria-label="كمية ${escapeHtml(line.name)}" placeholder="الكمية" value="${line.qty ? line.qty / 1000 : ''}">`}
@@ -1456,9 +1539,10 @@ async function loadOrders() {
       finally { clear.disabled = false; }
     };
     $('#ordersSummary').innerHTML = groupedItems(summary,row => `
-      <div class="order-row"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
+      <div class="order-row" data-product="${escapeHtml(row.name)}"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
         <small class="summary-stores">المحلات · ${row.stores.map(escapeHtml).join('، ')}</small></div>
         <strong>عدد المحلات ${row.stores.length}</strong></div>`) || '<p class="empty">الملخص فارغ، وستظهر هنا الطلبات الجديدة</p>';
+    searchManagerOrders();
     for (const button of $$('#ordersList button')) {
       const order = pending.find(o => o.id === button.dataset.deliver);
       const card = button.closest('.order-card');
