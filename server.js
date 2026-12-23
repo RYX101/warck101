@@ -259,7 +259,15 @@ app.get('/api/dashboard', auth, (req, res) => {
   const data = readData();
   const date = String(req.query.date || today());
   const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
+  // Collection records are appended in entry order, even for backdated shifts.
+  const latestByStore = new Map();
+  for (const row of data.collections) latestByStore.set(row.storeId, row);
   const storeData = stores.map(store => {
+    const last = latestByStore.get(store.id);
+    const latestCollection = last ? {
+      date:last.date, shift:last.shift, cash:Number(last.cash || 0),
+      network:Number(last.network || 0), expense:Number(last.expense || 0)
+    } : null;
     const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
     const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
     const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
@@ -268,7 +276,7 @@ app.get('/api/dashboard', auth, (req, res) => {
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
     const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id).reduce((sum, c) => sum + Number(c.network), 0);
-    return { ...store, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
+    return { ...store, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
   const safeCash = getSafeCash(data);
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);

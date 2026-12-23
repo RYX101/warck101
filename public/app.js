@@ -377,20 +377,24 @@ async function loadDashboard(date = businessDate) {
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
   $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
   $('#activeStores').textContent = dashboardData.stores.length;
-  const cards = dashboardData.stores.map((store) => `
+  const cards = dashboardData.stores.map((store) => {
+    const last = store.latestCollection;
+    return `
     <article class="store-card">
       <div class="store-head">
         <div class="store-name"><div class="store-logo">${escapeHtml(store.name.slice(0, 1))}</div><div><strong>${escapeHtml(store.name)}</strong><p>${escapeHtml(store.code)}</p></div></div>
       </div>
+      ${last ? `<p class="muted">آخر تحصيل · <bdi>${escapeHtml(last.date)}</bdi>${last.shift && last.shift !== 'مفتوح' ? ' · ' + escapeHtml(last.shift) : ''}</p>
       <div class="store-values">
-        <div><span>كاش يوم العمل</span><strong>${money(store.cash)}</strong></div>
-        <div><span>شبكة يوم العمل</span><strong>${money(store.network)}</strong></div>
-        <div><span>المصروفات</span><strong>${money(store.expense)}</strong></div>
-      </div>
+        <div><span>الكاش</span><strong>${payMoney(last.cash)}</strong></div>
+        <div><span>الشبكة</span><strong>${payMoney(last.network)}</strong></div>
+        <div><span>المصروفات</span><strong>${payMoney(last.expense)}</strong></div>
+      </div>` : '<p class="muted">لم يُسجّل تحصيل لهذا المحل بعد</p>'}
       <div class="store-actions" style="margin-top:14px">
         <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
       </div>
-    </article>`).join('');
+    </article>`;
+  }).join('');
   $('#storeCards').innerHTML = cards || '<div class="panel empty">لا توجد محلات متاحة لك</div>';
   applyPrivacy();
   markViewFresh('dashboard');
