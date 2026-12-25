@@ -776,6 +776,7 @@ $('#closeModal').onclick = () => $('#modal').classList.add('hidden');
 $('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal').classList.add('hidden'); };
 
 window.openCollection = (storeId = '') => {
+  if (collectionSubmitting) return toast('جارٍ إرسال التحصيل، انتظر حتى يكتمل');
   const worker = me.role === 'worker';
   const pending = me.role !== 'admin';
   if (worker && !workerCollectionStore) return;
@@ -793,26 +794,30 @@ window.openCollection = (storeId = '') => {
   updateCollectionShifts();
   $('#collectionForm').onsubmit = async (event) => {
     event.preventDefault();
-    if (collectionSubmitting) return;
+    if (collectionSubmitting || event.currentTarget.dataset.sent) return;
     collectionSubmitting = true;
     const formElement = event.target;
     const submitButton = formElement.querySelector('button[type="submit"]');
     const originalText = submitButton.textContent;
     submitButton.disabled = true;
-    submitButton.textContent = 'جارٍ الحفظ...';
+    submitButton.textContent = worker ? 'جارٍ الإرسال…' : 'جارٍ الحفظ…';
+    submitButton.style.opacity = '0.55';
     try {
       const payload = Object.fromEntries(new FormData(formElement));
       if (worker) payload.storeId = $('#collectionStoreId').value;
       await api('/api/collections', { method: 'POST', body: JSON.stringify(payload) });
-      $('#modal').classList.add('hidden');
+      formElement.dataset.sent = 'true';
+      submitButton.textContent = 'تم الإرسال';
+      if (formElement.isConnected) $('#modal').classList.add('hidden');
       if (worker) await loadWorkerPortal();
       else await loadDashboard();
       toast('تم حفظ التحصيل بنجاح');
     } catch (error) {
-      toast(error.message);
+      toast(formElement.dataset.sent ? 'تم حفظ التحصيل. حدّث الصفحة لعرضه.' : error.message);
     } finally {
       collectionSubmitting = false;
-      if (formElement.isConnected && submitButton.isConnected) {
+      if (!formElement.dataset.sent && formElement.isConnected && submitButton.isConnected) {
+        submitButton.style.opacity = '';
         submitButton.disabled = false;
         submitButton.textContent = originalText;
       }
