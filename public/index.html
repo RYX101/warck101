@@ -11,7 +11,7 @@
   <script src="/install.js" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=lastcollection1">
+  <link rel="stylesheet" href="/styles.css?v=receipt1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -47,7 +47,7 @@
           <article class="stat-card"><span class="icon amber">⌂</span><div><p>محلات نشطة</p><strong id="activeStores">0</strong></div></article>
         </div>
         <div class="privacy-row"><button id="privacyToggle" class="privacy-toggle" type="button" title="إخفاء الأرقام" aria-label="إخفاء الأرقام"><span class="eye-icon" aria-hidden="true">◉</span></button></div>
-        <div class="toolbar"><div><h3>آخر تحصيل لكل محل</h3><p class="muted">أحدث عملية مسجّلة لكل محل، بصرف النظر عن يوم العمل</p></div><button id="openStoreQuick" class="primary admin-only mobile-only" type="button">＋ محل جديد</button></div>
+        <div class="toolbar"><div><h3>آخر تحصيل لكل محل</h3><p class="muted">مجموع الشفتات المسجّلة في تاريخ آخر تحصيل لكل محل</p></div><button id="openStoreQuick" class="primary admin-only mobile-only" type="button">＋ محل جديد</button></div>
         <div id="storeCards" class="store-grid"></div>
       </section>
 
@@ -144,6 +144,7 @@
         <div id="salaryStatement" aria-live="polite"></div>
       </details>
     </section>
+    <section id="workerCollections" class="panel hidden"></section>
     <section class="panel worker-orders">
       <div class="toolbar"><h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 7 4.5V10l-5 2.5v6L12 23l10-4.5v-6L17 10V4.5ZM7 4.5 12 7l5-2.5M12 7v5.5L7 10m5 2.5 5-2.5M2 12.5 12 17l10-4.5M12 17v6"/></svg>طلب بضائع</h3><button class="secondary" id="refreshMine"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-1 6"/></svg>تحديث</button></div>
         <div class="item-search">
@@ -173,6 +174,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=lastcollection1"></script>
+  <script src="/app.js?v=receipt1"></script>
 </body>
 </html>

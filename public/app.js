@@ -277,9 +277,67 @@ function captureWorkerAttendancePhoto() {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
+let workerCollectionStore;
+function receiptRows(entries = []) {
+  return entries.map(c => {
+    const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
+    const details = [c.storeName,c.date,c.shift,c.collectorUsername || 'غير معروف'].filter(Boolean).join(' · ');
+    return `<div class="receipt-row">
+      <div><small>${escapeHtml(details)}</small>
+        <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
+        <strong class="receipt-state ${c.pendingHandover ? 'waiting' : c.inSafe ? 'paid' : ''}">${status}</strong>
+      </div>
+      ${c.pendingHandover && me.role === 'admin' ? `<button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-receive]');
+  if (!button || button.disabled) return;
+  const {receive,store,cash,details} = button.dataset;
+  if (!confirm(`تأكيد استلام ${payMoney(Number(cash))} كاش؟\n${details}`)) return;
+  button.disabled = true;
+  try {
+    await api('/api/collections/'+encodeURIComponent(receive)+'/receive',{
+      method:'POST',body:JSON.stringify({cash:Number(cash),storeId:store})
+    });
+    await loadDashboard();
+    if ($('#reportsView').classList.contains('active')) await loadReport();
+    toast('تم تأكيد التسليم');
+  } catch (error) { toast(error.message); button.disabled = false; }
+});
+
+document.addEventListener('change', async event => {
+  const input = event.target;
+  if (!input.matches('[data-collection-access]')) return;
+  input.disabled = true;
+  try {
+    await api('/api/employees/'+encodeURIComponent(input.dataset.collectionAccess)+'/collection-access',{
+      method:'PUT',body:JSON.stringify({enabled:input.checked})
+    });
+    toast('تم تحديث صلاحية التحصيل');
+  } catch (error) { input.checked = !input.checked; toast(error.message); }
+  finally { input.disabled = false; }
+});
+
+function renderWorkerCollections(access) {
+  const panel = $('#workerCollections');
+  workerCollectionStore = access?.store;
+  panel.classList.toggle('hidden',!access);
+  panel.innerHTML = access ? `<div class="toolbar"><h3>التحصيل</h3><button class="secondary" id="refreshReceipts">تحديث</button></div>
+    ${access.store ? `<button class="primary" onclick="openCollection()">تسجيل تحصيل · ${escapeHtml(access.store.name)}</button>` : '<p>يلزم تحديد محل واحد للعامل أو تسجيل الحضور في المحل.</p>'}
+    ${receiptRows(access.entries)}` : '';
+  if (access) $('#refreshReceipts').onclick = async () => {
+    try { renderWorkerCollections((await api('/api/attendance/me')).collectionAccess); }
+    catch (error) { toast(error.message); }
+  };
+}
+
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
   renderWorkerDocuments(state.documents);
+  renderWorkerCollections(state.collectionAccess);
   workerAttendanceStores = state.stores || [];
   loadMyOrders();
   $('#workerName').textContent = state.employee.name;
@@ -390,6 +448,7 @@ async function loadDashboard(date = businessDate) {
         <div><span>الشبكة</span><strong>${payMoney(last.network)}</strong></div>
         <div><span>المصروفات</span><strong>${payMoney(last.expense)}</strong></div>
       </div>` : '<p class="muted">لم يُسجّل تحصيل لهذا المحل بعد</p>'}
+      ${receiptRows(store.entries)}
       <div class="store-actions" style="margin-top:14px">
         <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
       </div>
@@ -483,20 +542,19 @@ async function loadReport() {
   if (requestVersion !== reportRequestVersion) return;
   const filteredDaily = daily.report.filter(row => !storeId || row.store.id === storeId);
   const dailySections = filteredDaily.map(row => {
-    const firstShift = row.collections.find(collection => collection.shift === 'الشفت الأول' || collection.shift === 'مفتوح') || {};
-    const secondShift = row.collections.find(collection => collection.shift === 'الشفت الثاني') || {};
+    const {firstShift,secondShift} = row;
     const expense = row.expense;
     const expenseDescription = [
       ...row.collections.map(collection => collection.expenseDescription),
       ...row.expenses.map(item => item.note || item.category)
     ].filter(Boolean).join('، ') || '—';
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="resetStoreDay('${row.store.id}', '${date}')">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button>${resetButton}</div></div>`;
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>${receiptRows(row.collections)}<div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button>${resetButton}</div></div>`;
   }).join('');
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="chooseStoreDayToReset('${section.store.id}', '${month}')">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><details><summary>تفاصيل التحصيل والتسليم</summary>${receiptRows(data.collections.filter(c => c.storeId === section.store.id))}</details><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
   window.monthlyPdfData = { month, report: data.report, collections: data.collections || [] };
   $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}`;
@@ -516,9 +574,9 @@ window.downloadMonthlyPdf = (storeId = '') => {
     .filter(collection => !storeId || collection.storeId === storeId)
     .map(collection => {
       const storeName = sections.find(section => section.store.id === collection.storeId)?.store.name || '—';
-      return `<tr><td>${escapeHtml(storeName)}</td><td>${escapeHtml(collection.date)}</td><td>${escapeHtml(collection.shift || 'مفتوح')}</td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td></tr>`;
+      return `<tr><td>${escapeHtml(storeName)}</td><td>${escapeHtml(collection.collectorUsername || "—")}</td><td>${collection.pendingHandover ? "بانتظار التسليم" : collection.inSafe ? "أُضيف للصندوق" : "—"}</td><td>${escapeHtml(collection.date)}</td><td>${escapeHtml(collection.shift || 'مفتوح')}</td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td></tr>`;
     }).join('');
-  const detailsTable = `<section><h2>${storeId ? 'سجلات التحصيل' : 'سجلات التحصيل لكل المحلات'}</h2><table><thead><tr><th>المحل</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th></tr></thead><tbody>${collectionRows || '<tr><td colspan="7">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></section>`;
+  const detailsTable = `<section><h2>${storeId ? 'سجلات التحصيل' : 'سجلات التحصيل لكل المحلات'}</h2><table><thead><tr><th>المحل</th><th>المستخدم</th><th>التسليم</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th></tr></thead><tbody>${collectionRows || '<tr><td colspan="9">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></section>`;
   const title = `التقرير الشهري ${reportData.month}${storeId ? ` - ${sections[0].store.name}` : ''}`;
   const printWindow = window.open('', '_blank');
   if (!printWindow) { toast('اسمح بفتح النافذة لطباعة التقرير وحفظه PDF'); return; }
@@ -616,6 +674,7 @@ async function loadEmployees() {
       </div>
       <details class="staff-settings employee-fold">
         <summary>إدارة العامل</summary>
+        <label class="access-check"><input type="checkbox" data-collection-access="${id}" ${employee.canCollect ? "checked" : ""}> إظهار التحصيل للعامل في محله</label>
         <div class="employee-meta">اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</div>
         <div class="employee-actions">
           <button class="secondary" onclick="editEmployee('${id}')">تعديل العامل</button>
@@ -717,11 +776,15 @@ $('#closeModal').onclick = () => $('#modal').classList.add('hidden');
 $('#modal').onclick = (event) => { if (event.target === $('#modal')) $('#modal').classList.add('hidden'); };
 
 window.openCollection = (storeId = '') => {
-  const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
+  const worker = me.role === 'worker';
+  const pending = me.role !== 'admin';
+  if (worker && !workerCollectionStore) return;
+  const stores = worker ? [workerCollectionStore] : (dashboardData?.stores || []);
+  const options = stores.map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   const submissionId = globalThis.crypto?.randomUUID?.() || `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  openModal('إضافة تحصيل وترحيل الكاش', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">يُرحّل الكاش فقط إلى الصندوق تلقائياً. الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ وترحيل الكاش</button></div></form>`);
+  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
   const updateCollectionShifts = () => {
-    const store = (dashboardData?.stores || []).find(item => item.id === $('#collectionStoreId').value);
+    const store = stores.find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
       ? '<option value="الشفت الأول">الشفت الأول</option><option value="الشفت الثاني">الشفت الثاني</option>'
       : '<option value="مفتوح">مفتوح</option>';
@@ -738,9 +801,12 @@ window.openCollection = (storeId = '') => {
     submitButton.disabled = true;
     submitButton.textContent = 'جارٍ الحفظ...';
     try {
-      await api('/api/collections', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(formElement))) });
+      const payload = Object.fromEntries(new FormData(formElement));
+      if (worker) payload.storeId = $('#collectionStoreId').value;
+      await api('/api/collections', { method: 'POST', body: JSON.stringify(payload) });
       $('#modal').classList.add('hidden');
-      await loadDashboard();
+      if (worker) await loadWorkerPortal();
+      else await loadDashboard();
       toast('تم حفظ التحصيل بنجاح');
     } catch (error) {
       toast(error.message);
@@ -860,7 +926,7 @@ window.chooseCollectionToEdit = async (storeId, month = '') => {
         const shift = collection.shift || 'مفتوح';
         indexes[shift] = (indexes[shift] || 0) + 1;
         const duplicateLabel = counts[shift] > 1 ? ` (${indexes[shift]})` : '';
-        return `<option value="${collection.id}">${escapeHtml(shift + duplicateLabel)}</option>`;
+        return `<option value="${collection.id}">${escapeHtml(shift + duplicateLabel + ' · ' + (collection.collectorUsername || '—'))}</option>`;
       }).join('');
     };
     const dateOptions = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');

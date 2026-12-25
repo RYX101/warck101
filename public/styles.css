@@ -423,3 +423,13 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .search-status:not(:empty){display:block;color:#345b40;margin:8px 0 12px}
 .order-card .order-row.search-hit{background:#eff9e5;box-shadow:inset -4px 0 #43902f}
 #catalog .supply-line[hidden]{display:none!important}
+
+.receipt-row,.access-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}
+.receipt-row{border-top:1px solid #e0e9e3;justify-content:space-between;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.receipt-row small{color:#59667a;font-size:13px}
+.receipt-state{color:#59667a}
+.receipt-state.waiting{color:#b42318}
+.receipt-state.paid{color:#137438}
+.receipt-state::before{content:"";display:inline-block;width:10px;height:10px;background:currentColor;border-radius:50%;margin-inline-end:6px}
+.access-check input{width:20px;height:20px;accent-color:#137438}
+#workerCollections{margin-block:16px}

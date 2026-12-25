@@ -259,15 +259,25 @@ app.get('/api/dashboard', auth, (req, res) => {
   const data = readData();
   const date = String(req.query.date || today());
   const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
-  // Collection records are appended in entry order, even for backdated shifts.
+  // The last entry chooses each store's business date, including backdated entries.
   const latestByStore = new Map();
-  for (const row of data.collections) latestByStore.set(row.storeId, row);
+  for (let i = data.collections.length - 1; i >= 0; i--) {
+    const row = data.collections[i];
+    const last = latestByStore.get(row.storeId) || {
+      date:row.date, shift:row.shift, cash:0, network:0, expense:0
+    };
+    if (row.date !== last.date) continue;
+    if (row.shift && row.shift !== 'مفتوح' && last.shift !== 'الشفتان') {
+      last.shift = last.shift && last.shift !== 'مفتوح' && last.shift !== row.shift
+        ? 'الشفتان' : row.shift;
+    }
+    for (const field of ['cash','network','expense']) {
+      last[field] = (Math.round(last[field]*100) + Math.round(Number(row[field] || 0)*100))/100;
+    }
+    latestByStore.set(row.storeId,last);
+  }
   const storeData = stores.map(store => {
-    const last = latestByStore.get(store.id);
-    const latestCollection = last ? {
-      date:last.date, shift:last.shift, cash:Number(last.cash || 0),
-      network:Number(last.network || 0), expense:Number(last.expense || 0)
-    } : null;
+    const latestCollection = latestByStore.get(store.id) || null;
     const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
     const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
     const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
@@ -276,7 +286,8 @@ app.get('/api/dashboard', auth, (req, res) => {
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
     const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id).reduce((sum, c) => sum + Number(c.network), 0);
-    return { ...store, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
+    const entries = collectionDetails(data,data.collections.filter(c => c.storeId === store.id && (c.date === latestCollection?.date || c.pendingHandover)));
+    return { ...store, entries, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
   const safeCash = getSafeCash(data);
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
@@ -294,12 +305,82 @@ app.post('/api/stores', auth, admin, (req, res) => {
   data.stores.push(store); writeData(data); res.status(201).json(store);
 });
 
-app.post('/api/collections', auth, (req, res) => {
-  const { storeId, date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح', submissionId = '' } = req.body;
-  if (!canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+function shiftTotals(rows, second) {
+  const selected = rows.filter(c => (c.shift === 'الشفت الثاني') === second);
+  const sum = field => selected.reduce((total,c) => total + Math.round(Number(c[field] || 0)*100),0)/100;
+  return {cash:sum('cash'),network:sum('network')};
+}
+
+function assignedCollectionStore(data, employee) {
+  if (!employee?.canCollect) return null;
+  const stores = data.stores.filter(s => s.active && employee.storeIds.includes(s.id));
+  if (stores.length === 1) return stores[0];
+  const attendance = data.attendance.find(a => a.employeeId === employee.id && a.checkInAt && !a.checkOutAt);
+  return stores.find(s => s.id === attendance?.storeId);
+}
+
+function collectionDetails(data, rows) {
+  const transfers = new Set(data.safeTransactions.filter(t => t.type === 'transfer').map(t => t.collectionId));
+  const names = new Map(data.users.map(u => [u.id,u.username]));
+  const stores = new Map(data.stores.map(s => [s.id,s.name]));
+  return rows.map(c => ({ ...c, storeName: stores.get(c.storeId),
+    collectorUsername: c.collectorUsername || names.get(c.collectorId) || c.collectorName,
+    inSafe: transfers.has(c.id) }));
+}
+
+function currentManager(data, req) {
+  return data.users.find(u => u.id === req.user.id && u.active && u.role === 'admin');
+}
+
+app.put('/api/employees/:id/collection-access', auth, admin, (req,res) => {
   const data = readData();
-  const duplicate = submissionId && data.collections.find(collection => collection.submissionId === submissionId);
+  if (!currentManager(data,req)) return res.sendStatus(403);
+  const employee = data.employees.find(e => e.id === req.params.id);
+  if (!employee) return res.sendStatus(404);
+  if (typeof req.body.enabled !== 'boolean') return res.sendStatus(400);
+  employee.canCollect = req.body.enabled;
+  writeData(data);
+  res.json({enabled:employee.canCollect});
+});
+
+app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
+  const data = readData();
+  const manager = currentManager(data,req);
+  if (!manager) return res.sendStatus(403);
+  const row = data.collections.find(c => c.id === req.params.id);
+  if (!row) return res.status(404).json({error:'التحصيل غير موجود'});
+  if (row.receivedAt) return res.json(row);
+  if (!row.pendingHandover || row.cash !== req.body.cash || row.storeId !== req.body.storeId ||
+      data.safeTransactions.some(t => t.collectionId === row.id))
+    return res.status(409).json({error:'تغيّر التحصيل، حدّث الصفحة وتحقق منه'});
+  row.pendingHandover = false;
+  row.receivedAt = new Date().toISOString();
+  row.receivedBy = manager.id;
+  if (row.cash > 0) data.safeTransactions.push({
+    id:uid('t'), type:'transfer', amount:row.cash, storeId:row.storeId, date:today(),
+    note:'استلام تحصيل من ' + row.collectorUsername, recipient:'', userId:manager.id,
+    collectionId:row.id, automatic:true, createdAt:row.receivedAt
+  });
+  writeData(data);
+  res.json(row);
+});
+
+app.post('/api/collections', auth, (req, res) => {
+  const { date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح', submissionId = '' } = req.body;
+  const data = readData();
+  const actor = data.users.find(u => u.id === req.user.id && u.active && u.role === req.user.role);
+  if (!actor) return res.sendStatus(403);
+  let storeId = req.body.storeId;
+  if (actor.role === 'worker') {
+    const assigned = assignedCollectionStore(data,getWorkerEmployee(data,actor.id)?.employee);
+    if (!assigned || (storeId && storeId !== assigned.id))
+      return res.status(403).json({error:'التحصيل غير متاح لهذا المحل'});
+    storeId = assigned.id;
+  } else if (!canUseStore({user:actor},storeId)) return res.sendStatus(403);
+  const duplicate = submissionId && data.collections.find(c => c.collectorId === actor.id && c.submissionId === submissionId);
   if (duplicate) return res.json(duplicate);
+  if ((date && !validExpiry(date)) || typeof shift !== 'string' || typeof submissionId !== 'string')
+    return res.status(400).json({error:'بيانات التحصيل غير صحيحة'});
   const store = data.stores.find(s => s.id === storeId && s.active);
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
   store.shiftType = store.shiftType || 'شفت واحد';
@@ -316,10 +397,10 @@ app.post('/api/collections', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
   const recordDate = date || today();
-  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: req.user.name, createdAt: new Date().toISOString() };
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
   data.collections.push(record);
 
-  if (cashAmount > 0) {
+  if (!record.pendingHandover && cashAmount > 0) {
     data.safeTransactions.push({
       id: uid('t'), type: 'transfer', amount: cashAmount, storeId,
       date: recordDate, note: 'ترحيل تلقائي عند تسجيل التحصيل', recipient: '',
@@ -329,7 +410,7 @@ app.post('/api/collections', auth, (req, res) => {
   }
 
   writeData(data);
-  res.status(201).json({ ...record, automaticCashTransfer: cashAmount });
+  res.status(201).json({ ...record, automaticCashTransfer: record.pendingHandover ? 0 : cashAmount });
 });
 
 app.post('/api/expenses', auth, (req, res) => {
@@ -375,7 +456,7 @@ app.get('/api/reports/daily', auth, (req, res) => {
     const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const transferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
-    return { store, cash, network, expense, transferred, remaining: 0, collections, expenses };
+    return { store, firstShift:shiftTotals(collections,false), secondShift:shiftTotals(collections,true), cash, network, expense, transferred, remaining: 0, collections:collectionDetails(data,collections), expenses };
   });
   res.json({ date, report });
 });
@@ -471,6 +552,8 @@ app.put('/api/stores/:id', auth, admin, (req, res) => {
   store.name = String(name).trim();
   store.code = String(code).trim();
   store.shiftType = shiftType === 'شفتين' ? 'شفتين' : 'شفت واحد';
+  if (active === false && data.collections.some(c => c.storeId === store.id && c.pendingHandover))
+    return res.status(409).json({error:'يوجد تحصيل معلّق لهذا المحل، راجعه قبل التعطيل'});
   store.active = active !== undefined ? Boolean(active) : true;
   store.collectors = Array.isArray(collectors) ? collectors : [];
   writeData(data);
@@ -481,6 +564,8 @@ app.delete('/api/stores/:id', auth, admin, (req, res) => {
   const data = readData();
   const store = data.stores.find(s => s.id === req.params.id);
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
+  if (data.collections.some(c => c.storeId === store.id && c.pendingHandover))
+    return res.status(409).json({error:'يوجد تحصيل معلّق لهذا المحل، راجعه قبل الحذف'});
   store.active = false;
   writeData(data);
   res.json({ ok: true });
@@ -508,7 +593,7 @@ app.delete('/api/stores/:id/day/:date', auth, admin, (req, res) => {
   data.expenses = data.expenses.filter(expense => expense.storeId !== storeId || expense.date !== date);
   data.safeTransactions = data.safeTransactions.filter(transaction =>
     !collectionIds.has(transaction.collectionId)
-      && !(transaction.automatic && transaction.type === 'transfer' && transaction.storeId === storeId && transaction.date === date));
+      && !(!transaction.collectionId && transaction.automatic && transaction.type === 'transfer' && transaction.storeId === storeId && transaction.date === date));
 
   const removed = {
     collections: collectionsBefore - data.collections.length,
@@ -522,7 +607,7 @@ app.delete('/api/stores/:id/day/:date', auth, admin, (req, res) => {
 app.get('/api/collections', auth, (req, res) => {
   const data = readData();
   const collections = data.collections.filter(c => canUseStore(req, c.storeId));
-  res.json(collections);
+  res.json(collectionDetails(data,collections));
 });
 
 app.get('/api/collections/:id', auth, (req, res) => {
@@ -537,6 +622,8 @@ app.put('/api/collections/:id', auth, (req, res) => {
   const data = readData();
   const collection = data.collections.find(c => c.id === req.params.id);
   if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (req.user.role !== 'admin' || !currentManager(data,req))
+    return res.status(403).json({error:'التعديل متاح للمدير فقط'});
   if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   const { storeId, date, cash, network, expense, expenseDescription, note, shift } = req.body;
   if (storeId && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
@@ -548,6 +635,9 @@ app.put('/api/collections/:id', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
 
+  if (collection.receivedAt && (nextCash !== collection.cash || (storeId && storeId !== collection.storeId)))
+    return res.status(409).json({error:'لا يمكن تغيير الكاش أو المحل بعد التسليم'});
+  if (date && !validExpiry(date)) return res.status(400).json({error:'تاريخ غير صالح'});
   collection.storeId = storeId || collection.storeId;
   collection.date = date || collection.date;
   collection.cash = nextCash;
@@ -559,6 +649,10 @@ app.put('/api/collections/:id', auth, (req, res) => {
   collection.updatedAt = new Date().toISOString();
 
   const transferIndex = data.safeTransactions.findIndex(t => t.collectionId === collection.id && t.automatic);
+  if (collection.pendingHandover || collection.receivedAt) {
+    writeData(data);
+    return res.json(collection);
+  }
   if (nextCash > 0) {
     const transfer = {
       id: transferIndex >= 0 ? data.safeTransactions[transferIndex].id : uid('t'),
@@ -583,6 +677,8 @@ app.delete('/api/collections/:id', auth, (req, res) => {
   const collectionIndex = data.collections.findIndex(c => c.id === req.params.id);
   if (collectionIndex === -1) return res.status(404).json({ error: 'السجل غير موجود' });
   const collection = data.collections[collectionIndex];
+  if (req.user.role !== 'admin' || !currentManager(data,req))
+    return res.status(403).json({error:'التعديل متاح للمدير فقط'});
   if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   data.collections.splice(collectionIndex, 1);
   data.safeTransactions = data.safeTransactions.filter(t => t.collectionId !== collection.id);
@@ -670,6 +766,7 @@ app.put('/api/safe/transactions/:id', auth, admin, (req, res) => {
   const data = readData();
   const transaction = data.safeTransactions.find(t => t.id === req.params.id);
   if (!transaction) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (transaction.collectionId) return res.status(409).json({error:'راجع سجل التحصيل المرتبط بهذه الحركة'});
   const { type, amount, storeId, date, note, recipient, destination } = req.body;
   if (type === 'transfer' && !canUseStore(req, storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
   if (type === 'withdrawal' && req.user.role !== 'admin') return res.status(403).json({ error: 'السحب متاح للمدير فقط' });
@@ -699,6 +796,7 @@ app.delete('/api/safe/transactions/:id', auth, admin, (req, res) => {
   const data = readData();
   const transactionIndex = data.safeTransactions.findIndex(t => t.id === req.params.id);
   if (transactionIndex === -1) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (data.safeTransactions[transactionIndex].collectionId) return res.status(409).json({error:'راجع سجل التحصيل المرتبط بهذه الحركة'});
   data.safeTransactions.splice(transactionIndex, 1);
   writeData(data);
   res.json({ ok: true });
@@ -986,7 +1084,13 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt || null
   } : null;
-  res.json({ documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
+  const target = assignedCollectionStore(data,linked.employee);
+  const own = linked.employee.canCollect ? data.collections.filter(c => c.collectorId === req.user.id).reverse() : [];
+  const collectionAccess = linked.employee.canCollect ? {
+    store: target ? {id:target.id,name:target.name,shiftType:target.shiftType} : null,
+    entries: collectionDetails(data,own.filter((c,i) => c.pendingHandover || i < 10))
+  } : null;
+  res.json({ collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {
@@ -1158,8 +1262,8 @@ app.get('/api/reports/monthly', auth, (req, res) => {
     data.expenses.filter(e => e.storeId === store.id && e.date.startsWith(month)).forEach(e => dateSet.add(e.date));
     const rows = [...dateSet].sort().map(date => {
       const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
-      const firstShift = collections.find(c => c.shift === 'الشفت الأول' || c.shift === 'مفتوح') || {};
-      const secondShift = collections.find(c => c.shift === 'الشفت الثاني') || {};
+      const firstShift = shiftTotals(collections,false);
+      const secondShift = shiftTotals(collections,true);
       const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
       const expense = collectionExpense + data.expenses.filter(e => e.storeId === store.id && e.date === date).reduce((sum, e) => sum + Number(e.amount), 0);
       const expenseDescription = collections.map(c => c.expenseDescription).filter(Boolean).join('، ') || '—';
@@ -1178,7 +1282,7 @@ app.get('/api/reports/monthly', auth, (req, res) => {
     const totals = rows.reduce((sum, row) => ({ cash1: sum.cash1 + row.cash1, network1: sum.network1 + row.network1, cash2: sum.cash2 + row.cash2, network2: sum.network2 + row.network2, expense: sum.expense + row.expense }), { cash1: 0, network1: 0, cash2: 0, network2: 0, expense: 0 });
     return { store, rows, totals };
   });
-  res.json({ month, report, collections });
+  res.json({ month, report, collections:collectionDetails(data,collections) });
 });
 
 ensureData();
