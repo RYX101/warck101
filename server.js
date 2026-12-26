@@ -1,3 +1,4 @@
+import { oppositeCollectionShift, swapCollectionShifts } from './collection-shifts.js';
 import { createHash } from 'node:crypto';
 import { workerDebts, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
@@ -66,6 +67,7 @@ function ensureData() {
         { id: 's2', name: 'محل المجد', code: 'S-002', active: true, collectors: ['u1'] }
       ],
       collections: [],
+      collectionShiftsSwapped20261226: true,
       expenses: [],
       employees: [],
       employeeDeductions: [],
@@ -79,7 +81,7 @@ function ensureData() {
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
   } else {
     const data = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-    let changed = false;
+    let changed = swapCollectionShifts(data);
     if (!Array.isArray(data.users) || data.users.length === 0) {
       data.users = [{ id: 'u1', name: 'مدير النظام', username: 'ff', passwordHash: bcrypt.hashSync('1234', 12), role: 'admin', active: true, storeIds: [] }];
       changed = true;
@@ -148,7 +150,8 @@ async function initDatabaseStorage() {
   const result = await pgPool.query('SELECT data FROM app_state WHERE id = $1', ['main']);
   if (result.rows.length) {
     const data = result.rows[0].data;
-    let dataChanged = false;
+    const original = JSON.stringify(data);
+    let dataChanged = swapCollectionShifts(data);
     const adminUser = Array.isArray(data.users) ? data.users.find(user => user.role === 'admin') : null;
     if (adminUser && !data.adminCredentialsMigrationV1) {
       const usernameTaken = data.users.some(user => user.id !== adminUser.id && user.username.toLowerCase() === 'ff');
@@ -169,7 +172,11 @@ async function initDatabaseStorage() {
     }
     dataChanged = migrateNovemberPayroll2026(data) || dataChanged;
     if (dataChanged) {
-      await pgPool.query('UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1', ['main', JSON.stringify(data)]);
+      const update = await pgPool.query(
+        'UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1 AND data = $3::jsonb',
+        ['main', JSON.stringify(data), original]
+      );
+      if (!update.rowCount) throw new Error('Concurrent state change during migration');
     }
     const batch = decemberBatch(data);
     if (batch && !data.payrollExtras) {
@@ -397,7 +404,7 @@ app.post('/api/collections', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
   const recordDate = date || today();
-  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift, submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: oppositeCollectionShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
   data.collections.push(record);
 
   if (!record.pendingHandover && cashAmount > 0) {

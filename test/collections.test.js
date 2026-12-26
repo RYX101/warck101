@@ -27,7 +27,7 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
     return res.json();
   }
   await call('/api/login',{username:'ff',password:'1234'});
-  const [store]=await call('/api/stores');
+  const store=await call('/api/stores',{name:'اختبار',shiftType:'شفتين'},'POST',201);
   const create=username=>call('/api/employees',{name:username,username,password:'6789',salary:1000,shiftStart:'08:00',shiftEnd:'16:00',storeIds:[store.id],photo:'data:image/jpeg;base64,YQ=='},'POST',201);
   const owner=await create('workerA');
   const adminCookie=cookie;
@@ -46,6 +46,7 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   assert.equal((await call('/api/attendance/me')).collectionAccess.store.id,store.id);
   await call('/api/collections',{...draft,storeId:'other'},'POST',403);
   const row=await call('/api/collections',draft,'POST',201);
+  assert.equal(row.shift,'الشفت الثاني');
   assert.equal(row.pendingHandover,true);
   assert.equal(row.collectorUsername,'workerA');
   assert.equal((await call('/api/collections',draft)).id,row.id);
@@ -53,7 +54,7 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const receive=()=>call(path+'/receive',draft);
   await call(path+'/receive',draft,'POST',403);
   cookie=adminCookie;
-  await call(path,{note:'check'},'PUT');
+  assert.equal((await call(path,{note:'check'},'PUT')).shift,'الشفت الثاني');
   assert.equal((await dashboard()).safeCash,before);
   await call(path+'/receive',{...draft,cash:99},'POST',409);
   await Promise.all([receive(),receive()]);
@@ -63,10 +64,12 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   cookie=workerCookie;
   await call('/api/collections',{...draft,submissionId:'second'},'POST',403);
   cookie=adminCookie;
-  const direct=await call('/api/collections',{...draft,cash:20},'POST',201);
+  const direct=await call('/api/collections',{...draft,cash:20,shift:'الشفت الثاني'},'POST',201);
+  assert.equal(direct.shift,'الشفت الأول');
   assert.equal(direct.pendingHandover,false);
   const daily=await call('/api/reports/daily?date='+row.date);
-  assert.equal(daily.report.find(r=>r.store.id===store.id).firstShift.cash,125.25);
+  assert.equal(daily.report.find(r=>r.store.id===store.id).firstShift.cash,20);
+  assert.equal(daily.report.find(r=>r.store.id===store.id).secondShift.cash,105.25);
   const result=await dashboard();
   assert.equal(result.safeCash,before+125.25);
   assert.equal(result.stores.find(s=>s.id===store.id).entries.find(c=>c.id===row.id).inSafe,true);

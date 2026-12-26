@@ -202,14 +202,14 @@ $('#togglePassword').onclick = () => {
   $('#togglePassword').textContent = input.type === 'password' ? 'عرض' : 'إخفاء';
 };
 
-$('#loginForm').onsubmit = async (event) => {
+$('#loginForm').onsubmit = buttonGuard.wrap(async (event) => {
   event.preventDefault();
   $('#loginError').textContent = '';
   try {
     const user = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: $('#username').value, password: $('#password').value }) });
     await initApp(user);
   } catch (error) { $('#loginError').textContent = error.message; }
-};
+});
 
 async function initApp(sessionUser = null) {
   me = sessionUser || await api('/api/me');
@@ -292,7 +292,7 @@ function receiptRows(entries = []) {
   }).join('');
 }
 
-document.addEventListener('click', async event => {
+document.addEventListener('click', buttonGuard.wrap(async event => {
   const button = event.target.closest('[data-receive]');
   if (!button || button.disabled) return;
   const {receive,store,cash,details} = button.dataset;
@@ -306,7 +306,7 @@ document.addEventListener('click', async event => {
     if ($('#reportsView').classList.contains('active')) await loadReport();
     toast('تم تأكيد التسليم');
   } catch (error) { toast(error.message); button.disabled = false; }
-});
+}));
 
 document.addEventListener('change', async event => {
   const input = event.target;
@@ -328,10 +328,10 @@ function renderWorkerCollections(access) {
   panel.innerHTML = access ? `<div class="toolbar"><h3>التحصيل</h3><button class="secondary" id="refreshReceipts">تحديث</button></div>
     ${access.store ? `<button class="primary" onclick="openCollection()">تسجيل تحصيل · ${escapeHtml(access.store.name)}</button>` : '<p>يلزم تحديد محل واحد للعامل أو تسجيل الحضور في المحل.</p>'}
     ${receiptRows(access.entries)}` : '';
-  if (access) $('#refreshReceipts').onclick = async () => {
+  if (access) $('#refreshReceipts').onclick = buttonGuard.wrap(async () => {
     try { renderWorkerCollections((await api('/api/attendance/me')).collectionAccess); }
     catch (error) { toast(error.message); }
-  };
+  });
 }
 
 async function loadWorkerPortal() {
@@ -384,7 +384,7 @@ async function loadWorkerPortal() {
 
   $('#workerCancelCamera').onclick = stopWorkerCamera;
   storeSelect.onchange = stopWorkerCamera;
-  checkInForm.onsubmit = async event => {
+  checkInForm.onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     if (workerAttendanceSubmitting || !storeSelect.value) return;
     workerAttendanceSubmitting = true;
@@ -411,8 +411,8 @@ async function loadWorkerPortal() {
       submitButton.disabled = false;
       workerAttendanceSubmitting = false;
     }
-  };
-  checkOutButton.onclick = async () => {
+  });
+  checkOutButton.onclick = buttonGuard.wrap(async () => {
     if (workerAttendanceSubmitting) return;
     workerAttendanceSubmitting = true;
     checkOutButton.disabled = true;
@@ -425,7 +425,7 @@ async function loadWorkerPortal() {
     } finally {
       workerAttendanceSubmitting = false;
     }
-  };
+  });
 }
 
 async function loadDashboard(date = businessDate) {
@@ -459,7 +459,7 @@ async function loadDashboard(date = businessDate) {
   markViewFresh('dashboard');
 }
 
-$$('.nav-item').forEach((button) => button.onclick = () => switchView(button.dataset.view));
+$$('.nav-item').forEach((button) => button.onclick = buttonGuard.wrap(() => switchView(button.dataset.view)));
 function switchView(name) {
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === name));
   $$('.view').forEach((view) => view.classList.remove('active'));
@@ -475,12 +475,12 @@ function switchView(name) {
   };
   if (name === 'orders') return loadOrders();
   if (name === "supply") return loadSupply().catch(error => toast(error.message));
-  if (loaders[name]) refreshViewIfNeeded(name, loaders[name]);
+  if (loaders[name]) return refreshViewIfNeeded(name, loaders[name]);
 }
 
 async function loadStores(refresh = false) {
   if (refresh || !dashboardData) await loadDashboard();
-  $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="editStore('${store.id}')">تعديل</button> <button class="secondary" onclick="deleteStore('${store.id}','${escapeHtml(store.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="buttonGuard.wait(event, editStore('${store.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteStore('${store.id}','${escapeHtml(store.name)}'))">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
   if (me.role === 'admin') await loadBalances();
   markViewFresh('stores');
 }
@@ -495,7 +495,7 @@ async function loadSafe() {
   const tables = destinations.map(destination => {
     const rows = withdrawals.filter(transaction => transaction.destination === destination);
     const total = rows.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-    const body = rows.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
+    const body = rows.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="buttonGuard.wait(event, editWithdrawal('${transaction.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteWithdrawal('${transaction.id}'))">حذف</button></td></tr>`).join('');
     const emptyRow = '<tr><td colspan="5" class="empty">لا توجد سحبيات مسجلة لهذه الجهة</td></tr>';
     return `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px"><strong>${escapeHtml(destination)}</strong><div style="display:flex;align-items:center;gap:12px"><strong>${money(total)}</strong>${me?.role === 'admin' ? `<button class="primary" type="button" data-withdrawal-destination="${escapeHtml(destination)}">سحبية</button>` : ''}</div></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>الملاحظات</th><th>الإجراءات</th></tr></thead><tbody>${body || emptyRow}</tbody><tfoot><tr><th>الإجمالي</th><th>${money(total)}</th><th colspan="3"></th></tr></tfoot></table></div>`;
   }).join('');
@@ -503,7 +503,7 @@ async function loadSafe() {
   let unspecifiedTable = '';
   if (unspecified.length) {
     const total = unspecified.reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-    const body = unspecified.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="editWithdrawal('${transaction.id}')">تعديل</button> <button class="secondary" onclick="deleteWithdrawal('${transaction.id}')">حذف</button></td></tr>`).join('');
+    const body = unspecified.map(transaction => `<tr><td>${escapeHtml(transaction.date)}</td><td><strong>${money(transaction.amount)}</strong></td><td>${escapeHtml(transaction.recipient || '—')}</td><td>${escapeHtml(transaction.note || '—')}</td><td><button class="secondary" onclick="buttonGuard.wait(event, editWithdrawal('${transaction.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteWithdrawal('${transaction.id}'))">حذف</button></td></tr>`).join('');
     unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>الملاحظات</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
   const emptyContent = me?.role === 'admin' ? 'اضغط «سحب من الصندوق» لإنشاء جهة سحب جديدة.' : 'لا توجد سحوبات مسجلة';
@@ -548,13 +548,13 @@ async function loadReport() {
       ...row.collections.map(collection => collection.expenseDescription),
       ...row.expenses.map(item => item.note || item.category)
     ].filter(Boolean).join('، ') || '—';
-    const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="resetStoreDay('${row.store.id}', '${date}')">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>${receiptRows(row.collections)}<div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${row.store.id}')">التعديل</button>${resetButton}</div></div>`;
+    const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="buttonGuard.wait(event, resetStoreDay('${row.store.id}', '${date}'))">تصفير اليوم</button>` : '';
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>${receiptRows(row.collections)}<div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${row.store.id}'))">التعديل</button>${resetButton}</div></div>`;
   }).join('');
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}</td></tr>`).join('');
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="chooseStoreDayToReset('${section.store.id}', '${month}')">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><details><summary>تفاصيل التحصيل والتسليم</summary>${receiptRows(data.collections.filter(c => c.storeId === section.store.id))}</details><div class="report-table-actions"><button class="secondary" onclick="chooseCollectionToEdit('${section.store.id}', '${month}')">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><details><summary>تفاصيل التحصيل والتسليم</summary>${receiptRows(data.collections.filter(c => c.storeId === section.store.id))}</details><div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${section.store.id}', '${month}'))">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
   window.monthlyPdfData = { month, report: data.report, collections: data.collections || [] };
   $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}`;
@@ -607,7 +607,7 @@ function setupTransfer(employees, stores) {
   }
   worker.onchange = updateStores;
   updateStores();
-  form.onsubmit = async event => {
+  form.onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     if (submit.disabled) return;
     const message = `نقل ${worker.selectedOptions[0].text} من ${from.selectedOptions[0].text} إلى ${to.selectedOptions[0].text}؟`;
@@ -626,7 +626,7 @@ function setupTransfer(employees, stores) {
     toast('تم نقل العامل بنجاح');
     try { await loadEmployees(); }
     catch { toast('تم النقل. حدّث الصفحة لعرض بيانات العامل الجديدة.'); }
-  };
+  });
 }
 
 async function loadEmployees() {
@@ -641,8 +641,8 @@ async function loadEmployees() {
   setupTransfer(employees, stores);
   const sections = await Promise.all(employees.map(async employee => {
     const details = await api(`/api/employees/${employee.id}/details?month=${encodeURIComponent(month)}`);
-    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${payMoney(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td>${d.settlementId ? "سداد مسجّل" : `<button class="secondary" onclick="editDeduction('${d.id}')">تعديل</button> <button class="secondary" onclick="deleteDeduction('${d.id}')">حذف</button>`}</td></tr>`).join('');
-    const deliveryRows = details.deliveries.map(p => `<tr><td>${payMoney(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="deletePayrollDelivery('${p.id}')">حذف</button></td></tr>`).join('');
+    const deductionsRows = details.deductions.map(d => `<tr><td>${escapeHtml(d.date)}</td><td>${payMoney(d.amount)}</td><td>${escapeHtml(d.description)}</td><td>${d.photo ? `<img src="${d.photo}" alt="صورة الخصم" style="width:54px;height:54px;border-radius:8px;object-fit:cover">` : '—'}</td><td>${d.settlementId ? "سداد مسجّل" : `<button class="secondary" onclick="buttonGuard.wait(event, editDeduction('${d.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteDeduction('${d.id}'))">حذف</button>`}</td></tr>`).join('');
+    const deliveryRows = details.deliveries.map(p => `<tr><td>${payMoney(p.amount)}</td><td>${p.paymentMethod === 'transfer' ? 'تحويل' : 'كاش'}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</td><td><button class="secondary" onclick="buttonGuard.wait(event, deletePayrollDelivery('${p.id}'))">حذف</button></td></tr>`).join('');
     const branchNames = (employee.storeIds || []).map(id => stores.find(store => store.id === id)?.name).filter(Boolean);
     const photoZoom = Number(employee.photoZoom || 1);
     const initial = escapeHtml(employee.name.slice(0, 1));
@@ -677,9 +677,9 @@ async function loadEmployees() {
         <label class="access-check"><input type="checkbox" data-collection-access="${id}" ${employee.canCollect ? "checked" : ""}> إظهار التحصيل للعامل في محله</label>
         <div class="employee-meta">اسم الدخول: ${escapeHtml(employee.loginUsername || 'لا يوجد حساب')}</div>
         <div class="employee-actions">
-          <button class="secondary" onclick="editEmployee('${id}')">تعديل العامل</button>
-          <button class="secondary" onclick="editEmployeeLogin('${id}')">بيانات الدخول</button>
-          <button class="danger-button" onclick="deleteEmployee('${id}')">حذف العامل</button>
+          <button class="secondary" onclick="buttonGuard.wait(event, editEmployee('${id}'))">تعديل العامل</button>
+          <button class="secondary" onclick="buttonGuard.wait(event, editEmployeeLogin('${id}'))">بيانات الدخول</button>
+          <button class="danger-button" onclick="buttonGuard.wait(event, deleteEmployee('${id}'))">حذف العامل</button>
         </div>
       </details>
       <div class="staff-documents" data-employee="${id}">${documentEditor(employee.documents)}</div>
@@ -692,7 +692,7 @@ async function loadEmployees() {
       </section>
       <section hidden id="deductions-${id}">
         <div class="employee-section-title"><strong>إجمالي الخصومات · ${money(details.deductionsTotal)}</strong>
-          <button class="primary" onclick="openDeduction('${id}')">إضافة خصم</button></div>
+          <button class="primary" onclick="buttonGuard.wait(event, openDeduction('${id}'))">إضافة خصم</button></div>
         <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div>
       </section>
       <section hidden id="salary-${id}">
@@ -701,7 +701,7 @@ async function loadEmployees() {
           <div class="employee-stat"><span>المسلّم</span><strong>${payMoney(details.paid)}</strong></div>
           <div class="employee-stat"><span>المتبقي</span><strong>${payMoney(details.remaining)}</strong></div>
         </div>
-        <button class="primary" ${details.remaining > 0 ? '' : 'disabled'} onclick="openPayrollDelivery('${id}')">تسليم راتب</button>
+        <button class="primary" ${details.remaining > 0 ? '' : 'disabled'} onclick="buttonGuard.wait(event, openPayrollDelivery('${id}'))">تسليم راتب</button>
         ${deliveryRows ? `<details class="employee-fold"><summary>إدارة الدفعات</summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows}</tbody></table></div></details>` : ''}
         <div class="staff-debts" data-worker="${id}">${debtList(details,id)}</div>
       </section>
@@ -729,7 +729,7 @@ async function loadEmployees() {
 async function loadUsers() {
   if (me.role !== 'admin') return;
   const users = await api('/api/users');
-  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : user.role === 'worker' ? 'عامل دوام' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="editUser('${user.id}')">تعديل</button> <button class="secondary" onclick="deleteUser('${user.id}','${escapeHtml(user.name)}')">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#usersTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>${users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.username)}</td><td>${user.role === 'admin' ? 'مدير' : user.role === 'worker' ? 'عامل دوام' : 'عامل تحصيل'}</td><td><span class="badge">${user.active ? 'نشط' : 'متوقف'}</span></td><td><button class="secondary" onclick="buttonGuard.wait(event, editUser('${user.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteUser('${user.id}','${escapeHtml(user.name)}'))">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
   markViewFresh('users');
 }
 
@@ -792,7 +792,7 @@ window.openCollection = (storeId = '') => {
   };
   $('#collectionStoreId').onchange = updateCollectionShifts;
   updateCollectionShifts();
-  $('#collectionForm').onsubmit = async (event) => {
+  $('#collectionForm').onsubmit = buttonGuard.wrap(async (event) => {
     event.preventDefault();
     if (collectionSubmitting || event.currentTarget.dataset.sent) return;
     collectionSubmitting = true;
@@ -822,19 +822,19 @@ window.openCollection = (storeId = '') => {
         submitButton.textContent = originalText;
       }
     }
-  };
+  });
 };
 
 window.openExpense = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
-  $('#expenseForm').onsubmit = async (event) => { event.preventDefault(); try { await api('/api/expenses',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم تسجيل المصروف'); } catch(error){toast(error.message)} };
+  $('#expenseForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); try { await api('/api/expenses',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم تسجيل المصروف'); } catch(error){toast(error.message)} });
 };
 
 window.openTransfer = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   openModal('ترحيل الكاش للصندوق', `<form id="transferForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">المبلغ بالكاش<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field full">ملاحظة<input name="note" placeholder="مثال: تسليم نهاية الدوام"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">ترحيل للصندوق</button></div></form>`);
-  $('#transferForm').onsubmit = async (event) => { event.preventDefault(); const form=Object.fromEntries(new FormData(event.target));form.type='transfer'; try { await api('/api/safe/transaction',{method:'POST',body:JSON.stringify(form)}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم ترحيل الكاش للصندوق'); } catch(error){toast(error.message)} };
+  $('#transferForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); const form=Object.fromEntries(new FormData(event.target));form.type='transfer'; try { await api('/api/safe/transaction',{method:'POST',body:JSON.stringify(form)}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم ترحيل الكاش للصندوق'); } catch(error){toast(error.message)} });
 };
 
 window.closeModal = () => $('#modal').classList.add('hidden');
@@ -843,7 +843,7 @@ window.editStore = async (id) => {
   try {
     const store = await api(`/api/stores/${id}`);
     openModal('تعديل المحل', `<form id="editStoreForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" value="${escapeHtml(store.name)}" required></label><label class="field">رمز المحل<input name="code" value="${escapeHtml(store.code)}" required></label><label class="field full">نوع العمل<select name="shiftType"><option ${store.shiftType !== 'شفتين' ? 'selected' : ''}>شفت واحد</option><option ${store.shiftType === 'شفتين' ? 'selected' : ''}>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
-    $('#editStoreForm').onsubmit = async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.active = true; body.collectors = store.collectors || []; try { await api(`/api/stores/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadDashboard(); await loadStores(); toast('تم تعديل المحل'); } catch(error){toast(error.message)} };
+    $('#editStoreForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.active = true; body.collectors = store.collectors || []; try { await api(`/api/stores/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadDashboard(); await loadStores(); toast('تم تعديل المحل'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
 };
 window.deleteStore = async (id, name) => {
@@ -858,14 +858,14 @@ window.editWithdrawal = async (id) => {
     if (transaction.destination && !destinations.includes(transaction.destination)) destinations.push(transaction.destination);
     const destinationOptions = destinations.map(item => `<option value="${escapeHtml(item)}" ${transaction.destination === item ? 'selected' : ''}>${escapeHtml(item)}</option>`).join('');
     openModal('تعديل السحب', `<form id="editWithdrawalForm"><div class="form-grid"><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" value="${transaction.amount}" required></label><label class="field">التاريخ<input name="date" type="date" value="${transaction.date}" required></label><label class="field">جهة السحب<select name="destination" required>${destinationOptions}</select></label><label class="field">المستلم<input name="recipient" value="${escapeHtml(transaction.recipient || '')}" required></label><label class="field full">الملاحظات<input name="note" value="${escapeHtml(transaction.note || '')}" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
-    $('#editWithdrawalForm').onsubmit = async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal'; try { await api(`/api/safe/transactions/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadSafe(); toast('تم تعديل السحب'); } catch(error){toast(error.message)} };
+    $('#editWithdrawalForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.type = 'withdrawal'; try { await api(`/api/safe/transactions/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadSafe(); toast('تم تعديل السحب'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
 };
 
 window.createWithdrawalDestination = () => {
   if (me?.role !== 'admin') return;
   openModal('إضافة جهة سحب', `<form id="withdrawalDestinationForm"><label class="field">اسم الجهة<input name="name" maxlength="60" placeholder="مثال: مشتريات المستودع" required></label><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">إنشاء الجهة</button></div></form>`);
-  $('#withdrawalDestinationForm').onsubmit = async event => {
+  $('#withdrawalDestinationForm').onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     const form = event.target;
     const button = form.querySelector('button[type="submit"]');
@@ -880,13 +880,13 @@ window.createWithdrawalDestination = () => {
       toast(error.message);
       button.disabled = false;
     }
-  };
+  });
 };
 
 window.openWithdrawal = (destination) => {
   if (me?.role !== 'admin') return;
   openModal(`سحبية — ${destination}`, `<form id="withdrawalForm"><input type="hidden" name="destination" value="${escapeHtml(destination)}"><div class="form-grid"><label class="field">تاريخ السحبية<input name="date" type="date" value="${businessDate}" required></label><label class="field">مبلغ السحبية<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">الملاحظات<input name="note" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ السحبية</button></div></form>`);
-  $('#withdrawalForm').onsubmit = async event => {
+  $('#withdrawalForm').onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     const form = event.target;
     const button = form.querySelector('button[type="submit"]');
@@ -903,7 +903,7 @@ window.openWithdrawal = (destination) => {
       toast(error.message);
       button.disabled = false;
     }
-  };
+  });
 };
 
 window.deleteWithdrawal = async (id) => {
@@ -937,12 +937,12 @@ window.chooseCollectionToEdit = async (storeId, month = '') => {
     const dateOptions = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');
     openModal('اختر اليوم والشفت', `<form id="chooseCollectionForm"><div class="form-grid"><label class="field">اليوم<select id="collectionEditDate" name="date" required>${dateOptions}</select></label><label class="field">الشفت<select id="collectionEditId" name="collectionId" required>${shiftOptionsForDate(dates[0])}</select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">متابعة التعديل</button></div></form>`);
     $('#collectionEditDate').onchange = event => { $('#collectionEditId').innerHTML = shiftOptionsForDate(event.target.value); };
-    $('#chooseCollectionForm').onsubmit = event => {
+    $('#chooseCollectionForm').onsubmit = buttonGuard.wrap(event => {
       event.preventDefault();
       const collectionId = new FormData(event.target).get('collectionId');
       closeModal();
       window.editCollection(collectionId);
-    };
+    });
   } catch (error) { toast(error.message); }
 };
 
@@ -954,12 +954,12 @@ window.chooseStoreDayToReset = (storeId, month) => {
   if (!dates.length) { toast('لا توجد أيام مسجلة لهذا المحل في الشهر المحدد'); return; }
   const options = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');
   openModal('اختر اليوم المراد تصفيره', `<form id="resetStoreDayForm"><label class="field">اليوم<select name="date" required>${options}</select></label><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">متابعة</button></div></form>`);
-  $('#resetStoreDayForm').onsubmit = async event => {
+  $('#resetStoreDayForm').onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     const date = new FormData(event.target).get('date');
     closeModal();
     await window.resetStoreDay(storeId, date);
-  };
+  });
 };
 
 window.resetStoreDay = async (storeId, date) => {
@@ -984,7 +984,7 @@ window.editCollection = async (id) => {
     const shifts = ['الشفت الأول','الشفت الثاني','مفتوح'];
     const shiftOptions = shifts.map(shift => `<option ${collection.shift === shift ? 'selected' : ''}>${shift}</option>`).join('');
     openModal('تعديل التحصيل', `<form id="editCollectionForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${collection.date}" required></label><label class="field">الشفت<select name="shift" required>${shiftOptions}</select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" value="${collection.cash}" required></label><label class="field">الشبكة<input name="network" type="number" min="0" step="0.01" value="${collection.network}" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" value="${collection.expense || 0}" required></label><label class="field">وصف الخرج<input name="expenseDescription" value="${escapeHtml(collection.expenseDescription || '')}"></label><label class="field full">ملاحظة<input name="note" value="${escapeHtml(collection.note || '')}"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
-    $('#editCollectionForm').onsubmit = async (event) => { event.preventDefault(); try { await api(`/api/collections/${id}`, { method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(event.target))) }); closeModal(); await loadDashboard(); await loadReport(); toast('تم تعديل التحصيل'); } catch(error){toast(error.message)} };
+    $('#editCollectionForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); try { await api(`/api/collections/${id}`, { method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(event.target))) }); closeModal(); await loadDashboard(); await loadReport(); toast('تم تعديل التحصيل'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
 };
 window.deleteCollection = async (id) => {
@@ -1001,7 +1001,7 @@ window.editUser = async (id) => {
     const passwordRules = 'minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric"';
     const passwordHint = 'اتركها فارغة للإبقاء على الحالية';
     openModal('تعديل المستخدم', `<form id="editUserForm"><div class="form-grid"><label class="field">الاسم<input name="name" value="${escapeHtml(user.name)}" required></label><label class="field">اسم المستخدم<input name="username" value="${escapeHtml(user.username)}" required></label><label class="field">كلمة مرور جديدة (4 أرقام)<input name="password" type="password" ${passwordRules} placeholder="${passwordHint}"></label><label class="field">الدور<select name="role"><option value="collector" ${user.role === 'collector' ? 'selected' : ''}>عامل تحصيل</option><option value="worker" ${workerAccount ? 'selected' : ''} ${workerAccount ? '' : 'disabled'}>عامل دوام</option><option value="admin" ${user.role === 'admin' ? 'selected' : ''}>مدير</option></select></label><label class="field full">الحالة<select name="active"><option value="true" ${user.active ? 'selected' : ''}>نشط</option><option value="false" ${!user.active ? 'selected' : ''}>متوقف</option></select></label><label class="field full">المحلات المصرح بها<div style="display:grid;gap:8px;margin-top:8px">${options}</div></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
-    $('#editUserForm').onsubmit = async (event) => { event.preventDefault(); const fields = new FormData(event.target); const body = { name:fields.get('name'), username:fields.get('username'), password:fields.get('password'), role:fields.get('role'), active:fields.get('active') === 'true', storeIds:fields.getAll('storeIds') }; try { await api(`/api/users/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadUsers(); toast('تم تعديل المستخدم'); } catch(error){toast(error.message)} };
+    $('#editUserForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); const fields = new FormData(event.target); const body = { name:fields.get('name'), username:fields.get('username'), password:fields.get('password'), role:fields.get('role'), active:fields.get('active') === 'true', storeIds:fields.getAll('storeIds') }; try { await api(`/api/users/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadUsers(); toast('تم تعديل المستخدم'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
 };
 window.deleteUser = async (id, name) => {
@@ -1016,7 +1016,7 @@ window.editEmployeeLogin = async (employeeId) => {
     if (!employee) throw new Error('العامل غير موجود');
     const hasLogin = Boolean(employee.loginUsername);
     openModal('بيانات دخول العامل', `<form id="employeeLoginForm"><div class="form-grid"><label class="field">اسم المستخدم<input name="username" value="${escapeHtml(employee.loginUsername || '')}" required autocomplete="username"></label><label class="field">${hasLogin ? 'كلمة مرور جديدة (اختياري)' : 'كلمة المرور'}<input name="password" type="password" minlength="4" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" ${hasLogin ? '' : 'required'} autocomplete="new-password" placeholder="${hasLogin ? 'اتركها فارغة للإبقاء على الحالية' : 'أربعة أرقام'}"></label></div><p class="muted">يسجل العامل بهذا الحساب للدخول إلى التحضير والمغادرة فقط. كلمة المرور أربعة أرقام.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ بيانات الدخول</button></div></form>`);
-    $('#employeeLoginForm').onsubmit = async event => {
+    $('#employeeLoginForm').onsubmit = buttonGuard.wrap(async event => {
       event.preventDefault();
       const fields = new FormData(event.target);
       try {
@@ -1025,7 +1025,7 @@ window.editEmployeeLogin = async (employeeId) => {
         await loadEmployees();
         toast('تم حفظ بيانات دخول العامل');
       } catch (error) { toast(error.message); }
-    };
+    });
   } catch (error) { toast(error.message); }
 };
 
@@ -1077,7 +1077,7 @@ window.openDeduction = async (employeeId) => {
     reader.onload = () => { $('#deductionPhotoPreview').innerHTML = `<img src="${reader.result}" alt="معاينة الخصم" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; };
     reader.readAsDataURL(file);
   };
-  $('#deductionForm').onsubmit = async event => { event.preventDefault(); const fields = new FormData(event.target); const photoFile = fields.get('photoFile'); if (!photoFile || !photoFile.size) { toast('صورة الخصم مطلوبة'); return; } const photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); }); const body = { amount: fields.get('amount'), date: fields.get('date'), description: fields.get('description'), month: $('#employeesMonth').value || today.slice(0,7), photo }; try { await api(`/api/employees/${employeeId}/deductions`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تسجيل الخصم'); } catch(error){toast(error.message)} };
+  $('#deductionForm').onsubmit = buttonGuard.wrap(async event => { event.preventDefault(); const fields = new FormData(event.target); const photoFile = fields.get('photoFile'); if (!photoFile || !photoFile.size) { toast('صورة الخصم مطلوبة'); return; } const photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); }); const body = { amount: fields.get('amount'), date: fields.get('date'), description: fields.get('description'), month: $('#employeesMonth').value || today.slice(0,7), photo }; try { await api(`/api/employees/${employeeId}/deductions`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تسجيل الخصم'); } catch(error){toast(error.message)} });
 };
 
 window.editEmployee = async (employeeId) => {
@@ -1118,7 +1118,7 @@ window.editEmployee = async (employeeId) => {
         saveButton.textContent = 'حفظ التعديل';
       }
     };
-    form.onsubmit = async event => {
+    form.onsubmit = buttonGuard.wrap(async event => {
       event.preventDefault();
       const fields = new FormData(form); let photo = employee.photo || '';
       const photoFile = fields.get('photoFile');
@@ -1129,7 +1129,7 @@ window.editEmployee = async (employeeId) => {
       if (!hasUsableImageSource(photo)) { toast('لم تُحفظ صورة لهذا العامل؛ اختر صورة جديدة'); return; }
       const body = { name: fields.get('name'), salary: fields.get('salary'), shiftStart: fields.get('shiftStart'), shiftEnd: fields.get('shiftEnd'), storeIds: fields.getAll('storeIds'), photo: hasUsableImageSource(photo) ? photo : '', photoZoom: fields.get('photoZoom') };
       try { await api(`/api/employees/${employeeId}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadEmployees(); toast('تم تعديل العامل وصورته'); } catch(error){toast(error.message)}
-    };
+    });
   } catch(error){toast(error.message)}
 };
 
@@ -1142,11 +1142,11 @@ window.editDeduction = async (deductionId) => {
       if (file.size > 8 * 1024 * 1024) { event.target.value = ''; toast('حجم الصورة كبير؛ اختر صورة أقل من 8 ميغابايت'); return; }
       const reader = new FileReader(); reader.onload = () => { $('#editDeductionPhotoPreview').innerHTML = `<img src="${reader.result}" alt="صورة الخصم الجديدة" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`; }; reader.readAsDataURL(file);
     };
-    $('#editDeductionForm').onsubmit = async event => {
+    $('#editDeductionForm').onsubmit = buttonGuard.wrap(async event => {
       event.preventDefault(); const fields = new FormData(event.target); let photo = deduction.photo || '';
       const photoFile = fields.get('photoFile'); if (photoFile && typeof photoFile === 'object' && photoFile.size > 0) photo = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(photoFile); });
       const body = { amount:fields.get('amount'), date:fields.get('date'), description:fields.get('description'), photo }; try { await api(`/api/employee-deductions/${deductionId}`, {method:'PUT', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); toast('تم تعديل الخصم وصورته'); } catch(error){toast(error.message)}
-    };
+    });
   } catch(error){toast(error.message)}
 };
 
@@ -1154,7 +1154,7 @@ window.openPayrollDelivery = async (employeeId) => {
   const month = $('#employeesMonth').value || today.slice(0,7);
   const details = await api(`/api/employees/${employeeId}/details?month=${encodeURIComponent(month)}`);
   openModal('تسليم راتب', `<form id="payrollDeliveryForm"><div class="form-grid"><label class="field">المتبقي من الراتب<input value="${details.remaining}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.remaining}" step="0.01" required></label><label class="field">طريقة التسليم<select name="paymentMethod" required><option value="cash">كاش من الصندوق</option><option value="transfer">تحويل بنكي</option></select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><p class="muted">الكاش يُخصم من الصندوق، والتحويل يُسجّل كراتب مسلّم دون تغيير رصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
-  $('#payrollDeliveryForm').onsubmit = async event => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.month = month; try { await api(`/api/employees/${employeeId}/payroll-deliveries`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); await loadDashboard(); toast('تم تسليم الراتب'); } catch(error){toast(error.message)} };
+  $('#payrollDeliveryForm').onsubmit = buttonGuard.wrap(async event => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.month = month; try { await api(`/api/employees/${employeeId}/payroll-deliveries`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); await loadDashboard(); toast('تم تسليم الراتب'); } catch(error){toast(error.message)} });
 };
 
 window.deleteDeduction = async id => { if (!confirm('حذف هذا الخصم؟')) return; try { await api(`/api/employee-deductions/${id}`, {method:'DELETE'}); await loadEmployees(); toast('تم حذف الخصم'); } catch(error){toast(error.message)} };
@@ -1175,8 +1175,8 @@ $('#openUser').onclick = () => {
 };
 
 const logoutCurrentSession = async () => { stopWorkerCamera(); try { await api('/api/logout',{method:'POST',body:'{}'}); } catch {} location.reload(); };
-$('#logoutBtn').onclick = logoutCurrentSession;
-$('#workerLogoutBtn').onclick = logoutCurrentSession;
+$('#logoutBtn').onclick = buttonGuard.wrap(logoutCurrentSession);
+$('#workerLogoutBtn').onclick = buttonGuard.wrap(logoutCurrentSession);
 const logoutBtnMobile = $('#logoutBtnMobile');
 if (logoutBtnMobile) logoutBtnMobile.onclick = $('#logoutBtn').onclick;
 
@@ -1185,7 +1185,7 @@ if (logoutBtnMobile) logoutBtnMobile.onclick = $('#logoutBtn').onclick;
   catch { $('#loginScreen').classList.remove('hidden'); $('#app').classList.add('hidden'); $('#workerPortal').classList.add('hidden'); }
 })();
 
-document.addEventListener('submit', async (event) => {
+document.addEventListener('submit', buttonGuard.wrap(async (event) => {
   if (event.target.id === 'employeeForm') {
     event.preventDefault();
     const fields = new FormData(event.target);
@@ -1216,7 +1216,7 @@ document.addEventListener('submit', async (event) => {
       closeModal(); await loadUsers(); toast('تم إنشاء المستخدم');
     } catch (error) { toast(error.message); }
   }
-});
+}));
 
 const supplyMoney = cents => (cents / 100).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س';
 let supplyItems = [];
@@ -1387,7 +1387,7 @@ const baseUnit = $('#itemForm select[name="unit"]');
 baseUnit.onchange = () => packFields($('#newPack'), baseUnit.value);
 baseUnit.onchange();
 
-$('#itemForm').onsubmit = async event => {
+$('#itemForm').onsubmit = buttonGuard.wrap(async event => {
   event.preventDefault();
   const form = event.target;
   const body = Object.fromEntries(new FormData(form));
@@ -1402,7 +1402,7 @@ $('#itemForm').onsubmit = async event => {
     renderCatalog();
     toast('تم حفظ الصنف');
   } catch (error) { toast(error.message); }
-};
+});
 
 $('#catalog').onclick = event => {
   const item = supplyItems.find(i => i.id === event.target.dataset.price);
@@ -1422,7 +1422,7 @@ $('#catalog').onclick = event => {
   unitField.value = item.unit;
   unitField.onchange = () => packFields($('#editPack'),unitField.value,unitField.value === item.unit ? item.pack : null);
   unitField.onchange();
-  form.onsubmit = async e => {
+  form.onsubmit = buttonGuard.wrap(async e => {
     e.preventDefault();
     const cents = form.elements.price.disabled ? null : Math.round(Number(form.elements.price.value) * 100);
     const body = {name:form.elements.namedItem('name').value, category:form.elements.category.value, unit:unitField.value, cents, pack:readPack($('#editPack'))};
@@ -1434,7 +1434,7 @@ $('#catalog').onclick = event => {
       renderCatalog();
       toast('تم تعديل الصنف');
     } catch (error) { toast(error.message); }
-  };
+  });
 };
 
 $('#supplySearch').onkeydown = event => {
@@ -1450,7 +1450,7 @@ $('#deliveryForm').addEventListener('invalid',event=>{
   group.open = true;
 },true);
 $('#deliveryForm').oninput = updateDelivery;
-$('#deliveryForm').onsubmit = async event => {
+$('#deliveryForm').onsubmit = buttonGuard.wrap(async event => {
   event.preventDefault();
   const lines = updateDelivery();
   if (sendingDelivery || !lines.length || !event.target.reportValidity()) return;
@@ -1466,7 +1466,7 @@ $('#deliveryForm').onsubmit = async event => {
     toast('تم التوريد وتحديث رصيد المحل');
   } catch (error) { toast(error.message); }
   finally { sendingDelivery = false; updateDelivery(); }
-};
+});
 
 function normalizeItemName(value) {
   return value.toLowerCase().replace(/[\u064b-\u065fـ\u0670]/g,'')
@@ -1575,8 +1575,8 @@ async function loadMyOrders() {
   } catch (error) { toast(error.message); }
 }
 
-$('#refreshMine').onclick = () => loadMyOrders();
-$('#orderForm').onsubmit = async event => {
+$('#refreshMine').onclick = buttonGuard.wrap(() => loadMyOrders());
+$('#orderForm').onsubmit = buttonGuard.wrap(async event => {
   event.preventDefault();
   const submit = $('#orderForm button');
   if (submit.disabled) return;
@@ -1592,7 +1592,7 @@ $('#orderForm').onsubmit = async event => {
     await loadMyOrders();
   } catch (error) { toast(error.message); }
   finally { submit.disabled = false; }
-};
+});
 
 function orderCard(order) {
   const total = order.lines.reduce((sum, line) => sum + line.total, 0);
@@ -1625,7 +1625,7 @@ async function loadOrders() {
     const clear = $('#clearOrdersSummary');
     const ids = pending.filter(o => !o.summaryCleared).map(o => o.id);
     clear.hidden = !summary.length;
-    clear.onclick = async () => {
+    clear.onclick = buttonGuard.wrap(async () => {
       if (!confirm('محو الملخص الحالي فقط؟ ستبقى الطلبات متاحة للتنزيل، وستظهر الطلبات الجديدة في الملخص.')) return;
       clear.disabled = true;
       try {
@@ -1634,7 +1634,7 @@ async function loadOrders() {
         toast('تم محو الملخص');
       } catch(error) { toast(error.message); }
       finally { clear.disabled = false; }
-    };
+    });
     $('#ordersSummary').innerHTML = groupedItems(summary,row => `
       <div class="order-row" data-product="${escapeHtml(row.name)}"><div><strong>${escapeHtml(row.name)} · ${escapeHtml(row.unit)}</strong>
         <small class="summary-stores">المحلات · ${row.stores.map(escapeHtml).join('، ')}</small></div>
@@ -1658,7 +1658,7 @@ async function loadOrders() {
       if (draft) card.querySelectorAll('input').forEach(input => { input.value = draft.get(draftKey(input)) ?? ''; });
       updateTotals();
       card.oninput = updateTotals;
-      button.onclick = async () => {
+      button.onclick = buttonGuard.wrap(async () => {
         updateTotals();
         if (![...card.querySelectorAll('input')].every(input => input.reportValidity())) return;
         const prices = inputs.map((input,i) => deliveryCents(order.lines[i],input.closest('.order-row')));
@@ -1677,11 +1677,11 @@ async function loadOrders() {
           button.disabled = false;
           await loadOrders();
         }
-      };
+      });
     }
   } catch (error) { toast(error.message); }
 }
-$('#refreshOrders').onclick = loadOrders;
+$('#refreshOrders').onclick = buttonGuard.wrap(loadOrders);
 
 function documentTiles(list = []) {
   return `<div class="document-grid">${list.map(d => `
@@ -1720,7 +1720,7 @@ function renderAlerts(list = []) {
   box.innerHTML = list.length ? `<strong>تنبيه تجديد الوثائق</strong>${list.map(d =>
     `<button type="button" data-worker="${escapeHtml(d.id)}">${escapeHtml(d.name)} · ${escapeHtml(d.label)} · ${escapeHtml(d.text)} ‹</button>`).join('')}` : '';
 }
-$('#documentAlerts').onclick = async event => {
+$('#documentAlerts').onclick = buttonGuard.wrap(async event => {
   const id = event.target.dataset.worker;
   if (!id) return;
   switchView('employees');
@@ -1730,7 +1730,7 @@ $('#documentAlerts').onclick = async event => {
     target.querySelector('details').open = true;
     target.scrollIntoView({block:'center',behavior:'smooth'});
   }
-};
+});
 document.addEventListener('click', event => {
   const button = event.target.closest('.doc-open[data-photo]');
   if (!button) return;
@@ -1759,7 +1759,7 @@ $('#employeesContent').addEventListener('change', async event => {
     if (file.files[0] === selected) { file.value = ''; toast(error.message); }
   }
 });
-$('#employeesContent').addEventListener('submit', async event => {
+$('#employeesContent').addEventListener('submit', buttonGuard.wrap(async event => {
   const form = event.target;
   if (!form.matches('.expiry-form')) return;
   event.preventDefault();
@@ -1785,7 +1785,7 @@ $('#employeesContent').addEventListener('submit', async event => {
     await refreshDocuments();
   } catch(error) { toast(error.message); }
   finally { button.disabled = false; }
-});
+}));
 async function refreshDocuments() {
   if (!['admin','worker'].includes(me?.role)) return;
   try {
@@ -1843,7 +1843,7 @@ function debtList(state, workerId) {
         <span>${escapeHtml(p.reason)}</span><small>${settlementLabels[p.method]} ${escapeHtml(p.month || '')} · ${escapeHtml(p.date)}</small></div>`).join('')}</details>` : ''}`;
 }
 
-$('#employeesContent').addEventListener('click', async event => {
+$('#employeesContent').addEventListener('click', buttonGuard.wrap(async event => {
   const button = event.target.closest('.staff-debts button');
   if (!button) return;
   const box = button.closest('.staff-debts');
@@ -1867,7 +1867,7 @@ $('#employeesContent').addEventListener('click', async event => {
     const form = $('#settleDebt');
     const hints = {salary:'يُسجّل خصم على راتب '+month,manual:'يُسجّل استلامك للمبلغ دون تعديل الراتب أو رصيد الصندوق.',waiver:'يسقط المبلغ دون استلام نقدي أو خصم من الراتب.'};
     form.elements.methodKey.onchange = () => { $('#settleHint').textContent = hints[form.elements.methodKey.value] || ''; };
-    form.onsubmit = async e => {
+    form.onsubmit = buttonGuard.wrap(async e => {
       e.preventDefault();
       const method = form.elements.methodKey.value;
       const amount = Number(form.elements.amount.value);
@@ -1882,7 +1882,7 @@ $('#employeesContent').addEventListener('click', async event => {
         await loadEmployees();
       } catch(error) { toast(error.message); }
       finally { submit.disabled = false; }
-    };
+    });
     return;
   }
   openModal('إضافة مبلغ على العامل',`<form id="addDebt" class="form-grid">
@@ -1891,7 +1891,7 @@ $('#employeesContent').addEventListener('click', async event => {
     <label class="field full">صورة للتوثيق (اختيارية)<input name="photo" type="file" accept="image/*"></label>
     <small class="full muted">يظهر المبلغ والسبب للعامل. الصورة للمدير فقط. لا يُخصم المبلغ من الراتب.</small>
     <button class="primary full">حفظ المبلغ</button></form>`);
-  $('#addDebt').onsubmit = async e => {
+  $('#addDebt').onsubmit = buttonGuard.wrap(async e => {
     e.preventDefault();
     const form = e.target;
     const fields = new FormData(form);
@@ -1910,5 +1910,5 @@ $('#employeesContent').addEventListener('click', async event => {
       toast('تمت إضافة المبلغ');
     } catch(error) { toast(error.message); }
     finally { submit.disabled = false; }
-  };
-});
+  });
+}));

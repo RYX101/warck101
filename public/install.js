@@ -33,7 +33,7 @@
       : 'افتح الموقع في Chrome، واضغط قائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية» واختر «تثبيت» إذا ظهر.';
     help.showModal();
   }
-  buttons.forEach(button => button.addEventListener('click', async () => {
+  buttons.forEach(button => button.addEventListener('click', buttonGuard.wrap(async () => {
     if (!promptEvent) return showHelp();
     const event = promptEvent;
     promptEvent = null;
@@ -44,6 +44,6 @@
       showHelp();
     }
     updateButtons();
-  }));
+  })));
   updateButtons();
 })();
