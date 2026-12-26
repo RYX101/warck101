@@ -1,4 +1,4 @@
-import { oppositeCollectionShift, swapCollectionShifts } from './collection-shifts.js';
+import { reportShifts, oppositeCollectionShift, swapCollectionShifts } from './collection-shifts.js';
 import { createHash } from 'node:crypto';
 import { workerDebts, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
@@ -312,12 +312,6 @@ app.post('/api/stores', auth, admin, (req, res) => {
   data.stores.push(store); writeData(data); res.status(201).json(store);
 });
 
-function shiftTotals(rows, second) {
-  const selected = rows.filter(c => (c.shift === 'الشفت الثاني') === second);
-  const sum = field => selected.reduce((total,c) => total + Math.round(Number(c[field] || 0)*100),0)/100;
-  return {cash:sum('cash'),network:sum('network')};
-}
-
 function assignedCollectionStore(data, employee) {
   if (!employee?.canCollect) return null;
   const stores = data.stores.filter(s => s.active && employee.storeIds.includes(s.id));
@@ -458,12 +452,13 @@ app.get('/api/reports/daily', auth, (req, res) => {
   const report = stores.map(store => {
     const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
     const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
-    const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
-    const network = collections.reduce((sum, c) => sum + Number(c.network), 0);
+    const shifts = reportShifts(store,date,collections);
+    const cash = (Math.round(shifts.firstShift.cash*100) + Math.round(shifts.secondShift.cash*100))/100;
+    const network = (Math.round(shifts.firstShift.network*100) + Math.round(shifts.secondShift.network*100))/100;
     const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const transferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
-    return { store, firstShift:shiftTotals(collections,false), secondShift:shiftTotals(collections,true), cash, network, expense, transferred, remaining: 0, collections:collectionDetails(data,collections), expenses };
+    return { store, ...shifts, cash, network, expense, transferred, remaining: 0, collections:collectionDetails(data,collections), expenses };
   });
   res.json({ date, report });
 });
@@ -1269,8 +1264,7 @@ app.get('/api/reports/monthly', auth, (req, res) => {
     data.expenses.filter(e => e.storeId === store.id && e.date.startsWith(month)).forEach(e => dateSet.add(e.date));
     const rows = [...dateSet].sort().map(date => {
       const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
-      const firstShift = shiftTotals(collections,false);
-      const secondShift = shiftTotals(collections,true);
+      const {firstShift,secondShift,correction} = reportShifts(store,date,collections);
       const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
       const expense = collectionExpense + data.expenses.filter(e => e.storeId === store.id && e.date === date).reduce((sum, e) => sum + Number(e.amount), 0);
       const expenseDescription = collections.map(c => c.expenseDescription).filter(Boolean).join('، ') || '—';
@@ -1278,6 +1272,7 @@ app.get('/api/reports/monthly', auth, (req, res) => {
       return {
         date,
         day,
+        correction,
         cash1: Number(firstShift.cash || 0),
         network1: Number(firstShift.network || 0),
         cash2: Number(secondShift.cash || 0),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { swapCollectionShifts } from '../collection-shifts.js';
+import { reportShifts, swapCollectionShifts } from '../collection-shifts.js';
 
 test('swap both shift labels across stores once, preserving receipts and new entries', () => {
   const data = {
@@ -24,4 +24,22 @@ test('swap both shift labels across stores once, preserving receipts and new ent
   expected.collections.push(next);
   assert.equal(swapCollectionShifts(restarted),false);
   assert.deepEqual(restarted,expected);
+});
+
+test('Aziziyah correction applies only to the specified first shift and original totals', () => {
+  const store = {name:'العزيزيه'};
+  const day = '2026-12-25';
+  const rows = [
+    {shift:'الشفت الأول',cash:445,network:154},
+    {shift:'مفتوح',cash:340,network:198},
+    {shift:'الشفت الثاني',cash:675,network:514}
+  ];
+  const snapshot = structuredClone(rows);
+  const result = reportShifts(store,day,rows);
+  assert.deepEqual(result.firstShift,{cash:445,network:154});
+  assert.deepEqual(result.secondShift,{cash:675,network:514});
+  assert.deepEqual(rows,snapshot);
+  assert.equal(reportShifts({name:'المعابدة'},day,rows).firstShift.cash,785);
+  assert.equal(reportShifts(store,'2026-12-26',rows).firstShift.network,352);
+  assert.equal(reportShifts(store,day,[rows[0],rows[2]]).correction,undefined);
 });
