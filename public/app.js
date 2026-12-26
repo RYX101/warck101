@@ -228,6 +228,8 @@ async function initApp(sessionUser = null) {
   $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
   $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
   await loadDashboard();
+  const collection = new URLSearchParams(location.search).get('collection');
+  if (collection && me.role === 'admin') await showCollectionNotice(collection);
 }
 
 function stopWorkerCamera() {
@@ -282,6 +284,52 @@ function correctionNote(c) {
   return c ? `<small class="muted">تسوية تقرير الشفت الأول · الكاش <bdi>${money(c.cashDelta)}</bdi> · الشبكة <bdi>${money(c.networkDelta)}</bdi></small>` : '';
 }
 
+let workerReceiptTypes = [];
+function receiptInput() {
+  const types = me.role === 'worker' ? workerReceiptTypes : dashboardData?.receiptTypes || [];
+  const accept = [types.includes('image') && 'image/jpeg,image/png',types.includes('document') && 'application/pdf'].filter(Boolean);
+  return accept.length ? `<label class="field full">إيصال واتساب اختياري · حتى ٤ ميجابايت<input type="file" id="waReceipt" accept="${accept.join(',')}"></label>` : '';
+}
+
+function noticeStatus(c) {
+  const n = c.whatsapp;
+  if (me.role !== 'admin' || !n) return '';
+  const labels = {unconfigured:'غير مفعّل', sending:'جارٍ الإرسال',accepted:'قبلت ميتا الطلب',sent:'تم الإرسال',
+    delivered:'تم التسليم على واتساب',read:'تمت القراءة',failed:'فشل الإرسال',upload_failed:'فشل رفع الإيصال',unknown:'تعذّر تأكيد الإرسال'};
+  const stalled = n.state==='sending' && Date.now()-Date.parse(n.updatedAt)>60000;
+  const text = labels[stalled ? 'unknown' : n.state] || 'قيد التحقق';
+  const retry = (c.whatsappReady ?? dashboardData?.whatsappReady) && ['failed','upload_failed','unconfigured'].includes(n.state);
+  return `<div class="wa-status"><small>واتساب · ${text}${n.attempts>1?' · تمت إعادة المحاولة':''}${n.code?' · '+Number(n.code):''}</small>
+    <button type="button" class="secondary" data-wa-view="${escapeHtml(c.id)}">تفاصيل وتحديث</button>
+    ${retry ? `<button type="button" class="secondary" data-wa-retry="${escapeHtml(c.id)}" data-attempts="${Number(n.attempts)}">${n.attempts?'إعادة المحاولة':'إرسال الآن'}</button>` : ''}</div>`;
+}
+
+async function showCollectionNotice(id) {
+  try {
+    const c = await api('/api/collections/'+encodeURIComponent(id));
+    openModal('تفاصيل التحصيل',`<p>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></p>
+      <p>المحصّل ${escapeHtml(c.collectorName)} · ${escapeHtml(c.collectorUsername)}</p>
+      <p>المحل ${escapeHtml(c.storeName)} · العميل ${escapeHtml(c.customerName || 'غير محدد')}</p>
+      <p>${escapeHtml(c.date)} · ${escapeHtml(c.shift)}</p>
+      <p>وقت التسجيل ${escapeHtml(new Date(c.createdAt).toLocaleString('ar-SA-u-ca-gregory',{timeZone:'Asia/Riyadh'}))}</p>
+      <p>الإجمالي ${payMoney(Number(c.cash)+Number(c.network))} · الخرج ${payMoney(c.expense)}</p>
+      ${receiptRows([c])}`);
+  } catch(error) { toast(error.message); }
+}
+
+document.addEventListener('click',buttonGuard.wrap(async event=>{
+  const button = event.target.closest('[data-wa-view],[data-wa-retry]');
+  if (!button || me?.role !== 'admin') return;
+  const id = button.dataset.waView || button.dataset.waRetry;
+  if (button.dataset.waRetry) {
+    if (!confirm('إرسال إشعار نصي للإدارة بدون مرفق؟')) return;
+    try {
+      await api('/api/collections/'+encodeURIComponent(id)+'/whatsapp',{method:'POST',body:JSON.stringify({attempts:Number(button.dataset.attempts)})});
+    } catch(error) { toast(error.message); return; }
+  }
+  await showCollectionNotice(id);
+}));
+
 function receiptRows(entries = []) {
   return entries.map(c => {
     const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
@@ -290,6 +338,7 @@ function receiptRows(entries = []) {
       <div><small>${escapeHtml(details)}</small>
         <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
         <strong class="receipt-state ${c.pendingHandover ? 'waiting' : c.inSafe ? 'paid' : ''}">${status}</strong>
+        ${noticeStatus(c)}
       </div>
       ${c.pendingHandover && me.role === 'admin' ? `<button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>` : ''}
     </div>`;
@@ -306,6 +355,7 @@ document.addEventListener('click', buttonGuard.wrap(async event => {
     await api('/api/collections/'+encodeURIComponent(receive)+'/receive',{
       method:'POST',body:JSON.stringify({cash:Number(cash),storeId:store})
     });
+    if (button.closest('#modal')) closeModal();
     await loadDashboard();
     if ($('#reportsView').classList.contains('active')) await loadReport();
     toast('تم تأكيد التسليم');
@@ -341,6 +391,7 @@ function renderWorkerCollections(access) {
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
   renderWorkerDocuments(state.documents);
+  workerReceiptTypes = state.receiptTypes || [];
   renderWorkerCollections(state.collectionAccess);
   workerAttendanceStores = state.stores || [];
   loadMyOrders();
@@ -787,7 +838,7 @@ window.openCollection = (storeId = '') => {
   const stores = worker ? [workerCollectionStore] : (dashboardData?.stores || []);
   const options = stores.map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   const submissionId = globalThis.crypto?.randomUUID?.() || `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
+  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">اسم العميل<input name="customerName" maxlength="100" placeholder="اختياري"></label>${receiptInput()}<label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
   const updateCollectionShifts = () => {
     const store = stores.find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
@@ -808,6 +859,11 @@ window.openCollection = (storeId = '') => {
     submitButton.style.opacity = '0.55';
     try {
       const payload = Object.fromEntries(new FormData(formElement));
+      const file = formElement.querySelector('#waReceipt')?.files[0];
+      if (file) {
+        if (file.size > 4*1024*1024) throw Error('الحد الأعلى للإيصال ٤ ميجابايت');
+        payload.receipt = await readPhotoAsDataUrl(file);
+      }
       if (worker) payload.storeId = $('#collectionStoreId').value;
       await api('/api/collections', { method: 'POST', body: JSON.stringify(payload) });
       formElement.dataset.sent = 'true';

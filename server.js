@@ -1,3 +1,4 @@
+import { settings, attachment, sendNotice, webhook } from './whatsapp.js';
 import { reportShifts, oppositeCollectionShift, swapCollectionShifts } from './collection-shifts.js';
 import { createHash } from 'node:crypto';
 import { workerDebts, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
@@ -12,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 
+if (process.loadEnvFile && fs.existsSync('.env')) process.loadEnvFile('.env');
 const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
@@ -42,6 +44,7 @@ function migrateNovemberPayroll2026(data) {
 }
 
 app.use(helmet({ contentSecurityPolicy: false }));
+webhook(app,readData,writeData);
 app.use(express.json({ limit: '20mb' }));
 app.use(cookieParser());
 app.use('/vendor/heic2any', express.static(path.join(process.cwd(), 'node_modules', 'heic2any', 'dist')));
@@ -199,13 +202,17 @@ async function initDatabaseStorage() {
 }
 
 function readData() { ensureData(); return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
+let pendingSave = Promise.resolve(true);
 function writeData(data) {
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
-  if (pgPool) {
-    pgPool.query(`INSERT INTO app_state (id, data) VALUES ($1, $2::jsonb)
-      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()`, ['main', JSON.stringify(data)]).catch(() => {});
-  }
+  if (!pgPool) return Promise.resolve(true);
+  const snapshot = JSON.stringify(data);
+  // Preserve write order so a delayed notification update cannot roll back a later save.
+  pendingSave = pendingSave.then(() => pgPool.query(
+    'INSERT INTO app_state (id,data) VALUES ($1,$2::jsonb) ON CONFLICT (id) DO UPDATE SET data=EXCLUDED.data,updated_at=NOW()',
+    ['main',snapshot])).then(()=>true,()=>{ console.error('State persistence failed'); return false; });
+  return pendingSave;
 }
 function uid(prefix) { return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
 function getSafeCash(data) {
@@ -300,7 +307,7 @@ app.get('/api/dashboard', auth, (req, res) => {
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
-  res.json({ date, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+  res.json({ date, receiptTypes, whatsappReady:!!wa, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
 app.post('/api/stores', auth, admin, (req, res) => {
@@ -366,6 +373,38 @@ app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
   res.json(row);
 });
 
+const wa = settings();
+const receiptTypes = ['image','document'].filter(type=>wa?.[type]);
+
+function saveAndNotify(data, row, file) {
+  const attempts = (row.whatsapp?.attempts || 0) + (wa ? 1 : 0);
+  row.whatsapp = {state:wa ? 'sending' : 'unconfigured',attempts,updatedAt:new Date().toISOString()};
+  const store = data.stores.find(s=>s.id===row.storeId)?.name;
+  const saved = writeData(data);
+  if (!wa) return;
+  saved.then(async ok => {
+    const result = ok ? await sendNotice(row,store,wa,file) : {state:'failed'};
+    const latest = readData();
+    const current = latest.collections.find(c=>c.id===row.id);
+    if (current?.whatsapp?.state !== 'sending' || current.whatsapp.attempts !== attempts) return;
+    current.whatsapp = {...result,attempts,updatedAt:new Date().toISOString()};
+    await writeData(latest);
+  }).catch(()=>console.error('WhatsApp status update failed'));
+}
+
+app.post('/api/collections/:id/whatsapp',auth,admin,(req,res)=>{
+  const data=readData();
+  if (!currentManager(data,req)) return res.sendStatus(403);
+  if (!wa) return res.status(503).json({error:'لم يكتمل إعداد واتساب'});
+  const row=data.collections.find(c=>c.id===req.params.id);
+  if (!row) return res.sendStatus(404);
+  if (!['failed','upload_failed','unconfigured'].includes(row.whatsapp?.state) ||
+      row.whatsapp.attempts !== req.body.attempts)
+    return res.status(409).json({error:'حدّث حالة الرسالة قبل إعادة المحاولة'});
+  saveAndNotify(data,row,null);
+  res.json(row.whatsapp);
+});
+
 app.post('/api/collections', auth, (req, res) => {
   const { date, cash = 0, network = 0, expense = 0, expenseDescription = '', note = '', shift = 'مفتوح', submissionId = '' } = req.body;
   const data = readData();
@@ -399,6 +438,10 @@ app.post('/api/collections', auth, (req, res) => {
   }
   const recordDate = date || today();
   const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: oppositeCollectionShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
+  record.customerName = String(req.body.customerName || '').trim().slice(0,100);
+  let file;
+  try { file = attachment(req.body.receipt,wa); }
+  catch (error) { return res.status(400).json({error:error.message}); }
   data.collections.push(record);
 
   if (!record.pendingHandover && cashAmount > 0) {
@@ -410,7 +453,7 @@ app.post('/api/collections', auth, (req, res) => {
     });
   }
 
-  writeData(data);
+  saveAndNotify(data,record,file);
   res.status(201).json({ ...record, automaticCashTransfer: record.pendingHandover ? 0 : cashAmount });
 });
 
@@ -617,7 +660,7 @@ app.get('/api/collections/:id', auth, (req, res) => {
   const collection = data.collections.find(c => c.id === req.params.id);
   if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
   if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
-  res.json(collection);
+  res.json({...collectionDetails(data,[collection])[0],whatsappReady:!!wa});
 });
 
 app.put('/api/collections/:id', auth, (req, res) => {
@@ -1092,7 +1135,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     store: target ? {id:target.id,name:target.name,shiftType:target.shiftType} : null,
     entries: collectionDetails(data,own.filter((c,i) => c.pendingHandover || i < 10))
   } : null;
-  res.json({ collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
+  res.json({ receiptTypes, collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {

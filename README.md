@@ -28,4 +28,4 @@ npm start
 
 - `DATABASE_URL`: رابط PostgreSQL.
 - `JWT_SECRET`: سر جلسات تسجيل الدخول.
-- متغيرات واتساب ستضاف بعد اعتماد حساب Meta WhatsApp Cloud API.
+- [إعداد إشعارات التحصيل عبر واتساب وقالب الرسالة](WHATSAPP.md).

@@ -438,3 +438,6 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
   opacity: .55;
   cursor: wait;
 }
+
+.wa-status{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px}
+.wa-status .secondary{font-size:12px;padding:5px 9px;min-height:34px}
