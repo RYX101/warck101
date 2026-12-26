@@ -464,7 +464,9 @@ html { overscroll-behavior-y: contain; }
 }
 #pullStatus.ready { background: #286b19; color: white; }
 
+.daily-filter {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;font-weight:bold}
 #dashboardView .received-summary {
+  z-index:1;
   position:absolute;
   inset-inline:5px;
   bottom:6px;
@@ -478,3 +480,4 @@ html { overscroll-behavior-y: contain; }
 }
 .received-summary b { overflow-wrap:anywhere }
 #dashboardView .stat-card:has(.received-summary)::before { height:96px }
+#dashboardView .stat-card:nth-child(3) .received-summary {color:#154b2d}

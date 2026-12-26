@@ -32,7 +32,7 @@ function refreshViewIfNeeded(name, loader) {
 }
 
 function applyPrivacy() {
-  const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal')];
+  const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal'), $('#receivedCashTotal'), $('#receivedNetworkTotal')];
   elements.forEach((element) => {
     if (!element) return;
     if (privacyMode) {
@@ -526,13 +526,32 @@ async function loadWorkerPortal() {
   });
 }
 
-async function loadDashboard(date = today) {
-  dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
+const dashboardDate = $('#dashboardDate');
+let dashboardRequest = 0;
+dashboardDate.onchange = async () => {
+  if (!dashboardDate.value) dashboardDate.value = today;
+  try { await loadDashboard(); }
+  catch (error) {
+    dashboardDate.value = dashboardData?.date || today;
+    toast(error.message);
+  }
+};
+
+async function loadDashboard(date = dashboardDate.value || today) {
+  const request = ++dashboardRequest;
+  const data = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
+  if (request !== dashboardRequest) return;
+  dashboardData = data;
+  dashboardDate.value = data.date;
+  for (const el of document.querySelectorAll('#dashboardView [data-private-original]')) delete el.dataset.privateOriginal;
   showDeletionNotices('#storeCardsDeletions',dashboardData.deletions);
   renderAlerts(dashboardData.documentAlerts);
   $('#safeCash').textContent = money(dashboardData.safeCash);
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
-  $('#receivedStores').textContent = 'المستلم من المحلات (' + dashboardData.receivedStores + ')';
+  for (const label of document.querySelectorAll('.received-stores')) {
+    label.textContent = 'المستلم من المحلات (' + dashboardData.receivedStores + ')';
+  }
+  $('#receivedNetworkTotal').textContent = payMoney(dashboardData.receivedNetworkTotal);
   $('#receivedCashTotal').textContent = payMoney(dashboardData.receivedCashTotal);
   $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
   $('#activeStores').textContent = dashboardData.stores.length;
@@ -2048,6 +2067,7 @@ async function refreshCalendar() {
   const month = next.slice(0,7);
   const monthChanged = today.slice(0,7) !== month;
   const previousBusinessDate = today;
+  if (dashboardDate.value === today) dashboardDate.value = next;
   today = next;
   if (monthChanged) {
     for (const id of ['reportMonth','employeesMonth','balanceMonth','ordersMonth','mineMonth','salaryMonth','safeMonth']) {

@@ -72,6 +72,8 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const nextMonth=await call('/api/dashboard?date=2099-01-01');
   const empty=nextMonth.stores.find(s=>s.id===store.id);
   assert.equal(empty.latestCollection,null);
+  assert.equal(nextMonth.receivedNetworkTotal,0);
+  assert.equal((await dashboard()).receivedNetworkTotal,initial.receivedNetworkTotal);
   assert.equal((await dashboard()).receivedCashTotal,initial.receivedCashTotal);
   assert.equal((await dashboard()).receivedStores,initial.receivedStores);
   assert.equal(empty.entries[0].id,row.id);
@@ -102,6 +104,7 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const result=await dashboard();
   assert.equal(result.safeCash,before+125.25);
   assert.equal(result.receivedCashTotal,initial.receivedCashTotal+125.25);
+  assert.equal(result.receivedNetworkTotal,initial.receivedNetworkTotal+170);
   assert.equal(result.receivedStores,initial.receivedStores+1);
   const january=await call('/api/dashboard?date=2099-01-01');
   assert.equal(january.safeCash,result.safeCash);

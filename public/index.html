@@ -12,7 +12,7 @@
   <script src="/install.js?v=guard1" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=received1">
+  <link rel="stylesheet" href="/styles.css?v=received2">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -41,10 +41,11 @@
       </nav>
       </div>
       <section id="dashboardView" class="view active">
+        <label class="daily-filter">تاريخ إجماليات الكاش والشبكة <input type="date" id="dashboardDate" class="date-input" required></label>
         <div class="summary-grid">
           <article class="stat-card"><span class="icon green">₪</span><div><p>الكاش في الصندوق</p><strong id="safeCash">0 ر.س</strong></div></article>
-          <article class="stat-card"><span class="icon amber">₪</span><div><p>إجمالي الكاش ليوم العمل</p><strong id="dailyCashTotal">0 ر.س</strong></div><div class="received-summary" aria-live="polite"><span id="receivedStores"></span><b id="receivedCashTotal"></b></div></article>
-          <article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة ليوم العمل</p><strong id="networkTotal">0 ر.س</strong></div></article>
+          <article class="stat-card"><span class="icon amber">₪</span><div><p>إجمالي الكاش ليوم العمل</p><strong id="dailyCashTotal">0 ر.س</strong></div><div class="received-summary" aria-live="polite"><span class="received-stores">المستلم من المحلات</span><b id="receivedCashTotal">—</b></div></article>
+          <article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة ليوم العمل</p><strong id="networkTotal">0 ر.س</strong></div><div class="received-summary" aria-live="polite"><span class="received-stores">المستلم من المحلات</span><b id="receivedNetworkTotal">—</b></div></article>
           <article class="stat-card"><span class="icon amber">⌂</span><div><p>محلات نشطة</p><strong id="activeStores">0</strong></div></article>
         </div>
         <div class="privacy-row"><button id="privacyToggle" class="privacy-toggle" type="button" title="إخفاء الأرقام" aria-label="إخفاء الأرقام"><span class="eye-icon" aria-hidden="true">◉</span></button></div>
@@ -179,6 +180,6 @@
   <div id="toast" class="toast"></div>
   <div id="pullStatus" role="status" hidden></div>
   <script src="/pull-refresh.js?v=1"></script>
-  <script src="/app.js?v=received1"></script>
+  <script src="/app.js?v=received2"></script>
 </body>
 </html>
