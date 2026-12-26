@@ -51,7 +51,6 @@ function defaultBusinessDate(date) {
   return day === 1 ? date : new Date(Date.UTC(year,month-1,day-1)).toISOString().slice(0,10);
 }
 let today = riyadhDate();
-let businessDate = defaultBusinessDate(today);
 for (const [id,load] of Object.entries({ordersMonth:loadOrders,mineMonth:loadMyOrders,safeMonth:loadSafe,salaryMonth:loadStatement})) {
   const input = document.getElementById(id);
   input.value = today.slice(0,7);
@@ -527,7 +526,7 @@ async function loadWorkerPortal() {
   });
 }
 
-async function loadDashboard(date = businessDate) {
+async function loadDashboard(date = today) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
   showDeletionNotices('#storeCardsDeletions',dashboardData.deletions);
   renderAlerts(dashboardData.documentAlerts);
@@ -624,7 +623,7 @@ async function populateReportFilters() {
   $('#reportStore').innerHTML = '<option value="">كل المحلات</option>' + stores.map(store => `<option value="${store.id}">${escapeHtml(store.name)}</option>`).join('');
   if (stores.some(store => store.id === selectedStore)) $('#reportStore').value = selectedStore;
   if (!reportFiltersInitialized) {
-    if (!$('#reportDate').value) $('#reportDate').value = businessDate;
+    if (!$('#reportDate').value) $('#reportDate').value = today;
     if (!$('#reportMonth').value) $('#reportMonth').value = today.slice(0, 7);
     $('#reportStore').onchange = loadReport;
     $('#reportDate').onchange = loadReport;
@@ -637,7 +636,7 @@ async function loadReport() {
   if (!$('#reportMonth').value) await populateReportFilters();
   const requestVersion = ++reportRequestVersion;
   const month = $('#reportMonth').value || today.slice(0, 7);
-  const date = $('#reportDate').value || businessDate;
+  const date = $('#reportDate').value || today;
   const storeId = $('#reportStore').value || '';
   const [daily, data] = await Promise.all([
     api(`/api/reports/daily?date=${encodeURIComponent(date)}`),
@@ -888,7 +887,7 @@ window.openCollection = (storeId = '') => {
   const stores = worker ? [workerCollectionStore] : (dashboardData?.stores || []);
   const options = stores.map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   const submissionId = globalThis.crypto?.randomUUID?.() || `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">اسم العميل<input name="customerName" maxlength="100" placeholder="اختياري"></label>${receiptInput()}<label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
+  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${riyadhDate()}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">اسم العميل<input name="customerName" maxlength="100" placeholder="اختياري"></label>${receiptInput()}<label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
   const updateCollectionShifts = () => {
     const store = stores.find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
@@ -937,7 +936,7 @@ window.openCollection = (storeId = '') => {
 
 window.openExpense = (storeId = '') => {
   const options = (dashboardData?.stores || []).map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
-  openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${businessDate}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
+  openModal('تسجيل مصروف للمحل', `<form id="expenseForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${defaultBusinessDate(today)}" required></label><label class="field">المبلغ<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">النوع<select name="category"><option>مصروف يومي</option><option>مشتريات</option><option>رواتب العمال</option><option>للمندوب</option></select></label><label class="field full">البيان<input name="note"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ المصروف</button></div></form>`);
   $('#expenseForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); try { await api('/api/expenses',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(event.target)))}); $('#modal').classList.add('hidden'); await loadDashboard(); toast('تم تسجيل المصروف'); } catch(error){toast(error.message)} });
 };
 
@@ -995,7 +994,7 @@ window.createWithdrawalDestination = () => {
 
 window.openWithdrawal = (destination) => {
   if (me?.role !== 'admin') return;
-  openModal(`سحبية — ${destination}`, `<form id="withdrawalForm"><input type="hidden" name="destination" value="${escapeHtml(destination)}"><div class="form-grid"><label class="field">تاريخ السحبية<input name="date" type="date" value="${businessDate}" required></label><label class="field">مبلغ السحبية<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">الملاحظات<input name="note" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ السحبية</button></div></form>`);
+  openModal(`سحبية — ${destination}`, `<form id="withdrawalForm"><input type="hidden" name="destination" value="${escapeHtml(destination)}"><div class="form-grid"><label class="field">تاريخ السحبية<input name="date" type="date" value="${defaultBusinessDate(today)}" required></label><label class="field">مبلغ السحبية<input name="amount" type="number" min="0.01" step="0.01" required></label><label class="field">المستلم<input name="recipient" required></label><label class="field full">الملاحظات<input name="note" placeholder="اختياري"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ السحبية</button></div></form>`);
   $('#withdrawalForm').onsubmit = buttonGuard.wrap(async event => {
     event.preventDefault();
     const form = event.target;
@@ -2037,7 +2036,7 @@ $('#employeesContent').addEventListener('click', buttonGuard.wrap(async event =>
 
 
 function updateBusinessLabel() {
-  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
+  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${today}T12:00:00Z`))}`;
 }
 
 // Advance the defaults of a tab left open overnight without closing a draft or camera.
@@ -2046,15 +2045,14 @@ async function refreshCalendar() {
   if (next === today || document.hidden) return;
   const month = next.slice(0,7);
   const monthChanged = today.slice(0,7) !== month;
-  const previousBusinessDate = businessDate;
+  const previousBusinessDate = today;
   today = next;
-  businessDate = defaultBusinessDate(next);
   if (monthChanged) {
     for (const id of ['reportMonth','employeesMonth','balanceMonth','ordersMonth','mineMonth','salaryMonth','safeMonth']) {
       $('#'+id).value = month;
     }
   }
-  if (monthChanged || $('#reportDate').value === previousBusinessDate) $('#reportDate').value = businessDate;
+  if (monthChanged || $('#reportDate').value === previousBusinessDate) $('#reportDate').value = today;
   viewRefreshTimes.clear();
   if (!me) return;
   try {
