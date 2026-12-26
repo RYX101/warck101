@@ -45,10 +45,13 @@ function applyPrivacy() {
   });
 }
 const riyadhDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Riyadh' }).format(new Date()).replace(/\//g,'-');
-function defaultBusinessDate(date) {
+function previousDay(date) {
   const [year, month, day] = date.split('-').map(Number);
-  // The usual previous-day entry must not reopen the closed month on the first.
-  return day === 1 ? date : new Date(Date.UTC(year,month-1,day-1)).toISOString().slice(0,10);
+  return new Date(Date.UTC(year,month-1,day-1)).toISOString().slice(0,10);
+}
+function defaultBusinessDate(date) {
+  // Expense and withdrawal forms stay in the open month.
+  return date.endsWith('-01') ? date : previousDay(date);
 }
 let today = riyadhDate();
 for (const [id,load] of Object.entries({ordersMonth:loadOrders,mineMonth:loadMyOrders,safeMonth:loadSafe,salaryMonth:loadStatement})) {
@@ -235,7 +238,7 @@ async function initApp(sessionUser = null) {
   $('#userName').textContent = me.name;
   $('#userRole').textContent = me.role === 'admin' ? 'مدير النظام' : 'عامل تحصيل';
   $('#avatar').textContent = me.name.slice(0, 1);
-  updateBusinessLabel();
+  dashboardDate.value = previousDay(riyadhDate());
   $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
   await loadDashboard();
   const collection = new URLSearchParams(location.search).get('collection');
@@ -529,20 +532,21 @@ async function loadWorkerPortal() {
 const dashboardDate = $('#dashboardDate');
 let dashboardRequest = 0;
 dashboardDate.onchange = async () => {
-  if (!dashboardDate.value) dashboardDate.value = today;
+  if (!dashboardDate.value) dashboardDate.value = previousDay(today);
   try { await loadDashboard(); }
   catch (error) {
-    dashboardDate.value = dashboardData?.date || today;
+    dashboardDate.value = dashboardData?.date || previousDay(today);
     toast(error.message);
   }
 };
 
-async function loadDashboard(date = dashboardDate.value || today) {
+async function loadDashboard(date = dashboardDate.value || previousDay(today)) {
   const request = ++dashboardRequest;
   const data = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
   if (request !== dashboardRequest) return;
   dashboardData = data;
   dashboardDate.value = data.date;
+  updateBusinessLabel(data.date);
   for (const el of document.querySelectorAll('#dashboardView [data-private-original]')) delete el.dataset.privateOriginal;
   showDeletionNotices('#storeCardsDeletions',dashboardData.deletions);
   renderAlerts(dashboardData.documentAlerts);
@@ -2056,8 +2060,8 @@ $('#employeesContent').addEventListener('click', buttonGuard.wrap(async event =>
 }));
 
 
-function updateBusinessLabel() {
-  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${today}T12:00:00Z`))}`;
+function updateBusinessLabel(date) {
+  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${date}T12:00:00Z`))}`;
 }
 
 // Advance the defaults of a tab left open overnight without closing a draft or camera.
@@ -2067,7 +2071,7 @@ async function refreshCalendar() {
   const month = next.slice(0,7);
   const monthChanged = today.slice(0,7) !== month;
   const previousBusinessDate = today;
-  if (dashboardDate.value === today) dashboardDate.value = next;
+  if (dashboardDate.value === previousDay(today)) dashboardDate.value = previousDay(next);
   today = next;
   if (monthChanged) {
     for (const id of ['reportMonth','employeesMonth','balanceMonth','ordersMonth','mineMonth','salaryMonth','safeMonth']) {
@@ -2083,7 +2087,6 @@ async function refreshCalendar() {
       else { await refreshWorkerCollections(); await loadMyOrders(); }
       if ($('#salaryDetails').open) await loadStatement();
     } else {
-      updateBusinessLabel();
       await loadDashboard();
       const active = $('.view.active')?.id;
       if (active === 'storesView') await loadStores();
