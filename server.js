@@ -147,10 +147,10 @@ async function initDatabaseStorage() {
     data JSONB NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
-  const result = await pgPool.query('SELECT data FROM app_state WHERE id = $1', ['main']);
+  const result = await pgPool.query('SELECT data, updated_at::text AS version FROM app_state WHERE id = $1', ['main']);
   if (result.rows.length) {
     const data = result.rows[0].data;
-    const original = JSON.stringify(data);
+    const version = result.rows[0].version;
     let dataChanged = swapCollectionShifts(data);
     const adminUser = Array.isArray(data.users) ? data.users.find(user => user.role === 'admin') : null;
     if (adminUser && !data.adminCredentialsMigrationV1) {
@@ -173,8 +173,8 @@ async function initDatabaseStorage() {
     dataChanged = migrateNovemberPayroll2026(data) || dataChanged;
     if (dataChanged) {
       const update = await pgPool.query(
-        'UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1 AND data = $3::jsonb',
-        ['main', JSON.stringify(data), original]
+        'UPDATE app_state SET data = $2::jsonb, updated_at = NOW() WHERE id = $1 AND updated_at = $3::timestamptz',
+        ['main', JSON.stringify(data), version]
       );
       if (!update.rowCount) throw new Error('Concurrent state change during migration');
     }
