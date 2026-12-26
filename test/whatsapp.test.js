@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {createHmac} from 'node:crypto';
 import {settings,sendNotice,attachment,updateStatus} from '../whatsapp.js';
 
-const env={WHATSAPP_PHONE_NUMBER_ID:'12345',WHATSAPP_DEFAULT_RECIPIENT:'15555550123',
+const env={WHATSAPP_SECOND_RECIPIENT:'15555550456',WHATSAPP_PHONE_NUMBER_ID:'12345',WHATSAPP_DEFAULT_RECIPIENT:'15555550123',
   WHATSAPP_TEMPLATE:'collection_notice_ar',WHATSAPP_ACCESS_TOKEN:'fake',WHATSAPP_GRAPH_VERSION:'v23.0',
   WHATSAPP_APP_SECRET:'secret',WHATSAPP_VERIFY_TOKEN:'test',WHATSAPP_PDF_TEMPLATE:'pdf_test'};
 const config=settings(env);
@@ -17,6 +17,7 @@ const sample={id:'c-test',createdAt:'2026-12-26T12:00:00Z',date:'2026-12-25',cas
 
 test('reject missing config, prevent unsafe retries and support media',async()=>{
   assert.equal(settings({}),null);
+  assert.deepEqual(settings({...env,WHATSAPP_SECOND_RECIPIENT:'+'+env.WHATSAPP_DEFAULT_RECIPIENT}).recipients,{whatsapp:env.WHATSAPP_DEFAULT_RECIPIENT});
   const result=await sendNotice(sample,'test',config,null,async()=>{throw Error('timeout')});
   assert.equal(result.state,'unknown');
   const file=attachment('data:application/pdf;base64,JVBERi0=',config);
@@ -42,7 +43,7 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
     let n=0;
     globalThis.fetch=async(url,opts)=>{
       appendFileSync('calls',opts.body+'\\n');
-      if (++n===2) return Response.json({error:{code:100}},{status:400});
+      if ([2,4].includes(++n)) return Response.json({error:{code:100}},{status:400});
       return Response.json({messages:[{id:'id'+n}]});
     };
   `);
@@ -80,6 +81,16 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
   await call('whatsapp/webhook',event,200,'POST',{'x-hub-signature-256':signature});
   assert.equal((await call(path)).whatsapp.state,'delivered');
   await call(path+'/whatsapp',{attempts:1},409);
+  const retry={target:'whatsappSecond',attempts:1};
+  assert.equal((await call(path)).whatsappSecond.state,'failed');
+  await call(path+'/whatsapp',retry);
+  await call(path+'/whatsapp',retry,409);
+  assert.equal((await call(path)).whatsappSecond.attempts,2);
+  assert.equal((await call(path)).whatsapp.state,'delivered');
+  event.entry[0].changes[0].value.statuses[0].id='id3';
+  const secondSignature='sha256='+createHmac('sha256','secret').update(JSON.stringify(event)).digest('hex');
+  await call('whatsapp/webhook',event,200,'POST',{'x-hub-signature-256':secondSignature});
+  assert.equal((await call(path)).whatsappSecond.state,'delivered');
   const direct=await call('collections',draft,201);
   const next='collections/'+direct.id;
   assert.equal((await call(next)).whatsapp.state,'failed');
@@ -87,7 +98,9 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
   await call(next+'/whatsapp',{attempts:1},409);
   assert.equal((await call(next)).whatsapp.attempts,2);
   const calls=(await readFile(join(cwd,'calls'),'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(calls.length,3);
+  const a=env.WHATSAPP_DEFAULT_RECIPIENT,b=env.WHATSAPP_SECOND_RECIPIENT;
+  assert.deepEqual(calls.map(c=>c.to),[a,b,b,a,b,a]);
+  assert.deepEqual(calls[0].template,calls[1].template);
   assert.equal(calls[0].to,env.WHATSAPP_DEFAULT_RECIPIENT);
   const values=calls[0].template.components[0].parameters.map(p=>p.text);
   assert.match(values[0],/workerA/);

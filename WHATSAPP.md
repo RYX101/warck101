@@ -35,6 +35,7 @@
 | WHATSAPP_PHONE_NUMBER_ID | معرّف رقم الإرسال من لوحة ميتا |
 | WHATSAPP_ACCESS_TOKEN | رمز حساب النظام المخوّل بالإرسال بصلاحية whatsapp_business_messaging |
 | WHATSAPP_DEFAULT_RECIPIENT | رقم الإدارة كاملًا بمفتاح الدولة وأرقام فقط |
+| WHATSAPP_SECOND_RECIPIENT | اختياري، رقم الإدارة الثاني بمفتاح الدولة وأرقام فقط. يُرسل لكل رقم إشعار مستقل للتحصيلات الجديدة. |
 | WHATSAPP_GRAPH_VERSION | نسخة Graph API المدعومة التي يعرضها تطبيق ميتا، بصيغة v ثم رقم النسخة |
 | WHATSAPP_TEMPLATE | collection_notice_ar أو اسم القالب المعتمد |
 | WHATSAPP_LANGUAGE | ar أو رمز لغة القالب المطابق |

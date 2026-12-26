@@ -4,6 +4,9 @@ import express from 'express';
 export function settings(env = process.env) {
   const phone = env.WHATSAPP_PHONE_NUMBER_ID;
   const to = (env.WHATSAPP_DEFAULT_RECIPIENT || '').replace(/^\+/, '');
+  const second = (env.WHATSAPP_SECOND_RECIPIENT || '').trim().replace(/^\+/, '');
+  const recipients = {whatsapp:to};
+  if (second !== to && /^[1-9]\d{6,14}$/.test(second)) recipients.whatsappSecond = second;
   const token = env.WHATSAPP_ACCESS_TOKEN;
   const version = env.WHATSAPP_GRAPH_VERSION;
   const template = env.WHATSAPP_TEMPLATE;
@@ -11,7 +14,7 @@ export function settings(env = process.env) {
   if (!token || !/^\d+$/.test(phone || '') || !/^[1-9]\d{6,14}$/.test(to) ||
       !/^v\d+\.\d+$/.test(version || '') || !/^[a-z0-9_]+$/.test(template || '') ||
       !/^https:\/\/[a-z0-9.-]+$/i.test(origin)) return null;
-  return {phone,to,token,template,origin,language:env.WHATSAPP_LANGUAGE || 'ar',
+  return {phone,to,recipients,token,template,origin,language:env.WHATSAPP_LANGUAGE || 'ar',
     endpoint:'https://graph.facebook.com/'+version+'/'+phone,
     image:env.WHATSAPP_IMAGE_TEMPLATE,document:env.WHATSAPP_PDF_TEMPLATE};
 }
@@ -105,8 +108,8 @@ export function webhook(app,read,save,env=process.env) {
         let changed=false;
         for(const status of statuses) {
           if (!status.id) continue;
-          const row=data.collections.find(c=>c.whatsapp?.id===status.id);
-          if (row && updateStatus(row.whatsapp,status)) changed=true;
+          const row=data.collections.find(c=>c.whatsapp?.id===status.id || c.whatsappSecond?.id===status.id);
+          if (row && (updateStatus(row.whatsapp,status) || updateStatus(row.whatsappSecond,status))) changed=true;
         }
         if (changed && !(await save(data))) return res.sendStatus(503);
       }

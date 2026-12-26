@@ -376,20 +376,28 @@ app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
 const wa = settings();
 const receiptTypes = ['image','document'].filter(type=>wa?.[type]);
 
-function saveAndNotify(data, row, file) {
-  const attempts = (row.whatsapp?.attempts || 0) + (wa ? 1 : 0);
-  row.whatsapp = {state:wa ? 'sending' : 'unconfigured',attempts,updatedAt:new Date().toISOString()};
+function saveAndNotify(data, row, file, retryKey) {
+  const targets = retryKey ? [retryKey] : Object.keys(wa?.recipients || {whatsapp:null});
   const store = data.stores.find(s=>s.id===row.storeId)?.name;
+  for (const key of targets) {
+    const attempts = (row[key]?.attempts || 0) + (wa ? 1 : 0);
+    row[key] = {state:wa ? 'sending' : 'unconfigured',attempts,
+      suffix:wa?.recipients[key]?.slice(-4),updatedAt:new Date().toISOString()};
+  }
   const saved = writeData(data);
   if (!wa) return;
-  saved.then(async ok => {
-    const result = ok ? await sendNotice(row,store,wa,file) : {state:'failed'};
-    const latest = readData();
-    const current = latest.collections.find(c=>c.id===row.id);
-    if (current?.whatsapp?.state !== 'sending' || current.whatsapp.attempts !== attempts) return;
-    current.whatsapp = {...result,attempts,updatedAt:new Date().toISOString()};
-    await writeData(latest);
-  }).catch(()=>console.error('WhatsApp status update failed'));
+  for (const key of targets) {
+    const {attempts,suffix} = row[key];
+    const config = {...wa,to:wa.recipients[key]};
+    saved.then(async ok => {
+      const result = ok ? await sendNotice(row,store,config,file) : {state:'failed'};
+      const latest = readData();
+      const current = latest.collections.find(c=>c.id===row.id);
+      if (current?.[key]?.state !== 'sending' || current[key].attempts !== attempts) return;
+      current[key] = {...result,attempts,suffix,updatedAt:new Date().toISOString()};
+      await writeData(latest);
+    }).catch(()=>console.error('WhatsApp status update failed'));
+  }
 }
 
 app.post('/api/collections/:id/whatsapp',auth,admin,(req,res)=>{
@@ -398,11 +406,14 @@ app.post('/api/collections/:id/whatsapp',auth,admin,(req,res)=>{
   if (!wa) return res.status(503).json({error:'لم يكتمل إعداد واتساب'});
   const row=data.collections.find(c=>c.id===req.params.id);
   if (!row) return res.sendStatus(404);
-  if (!['failed','upload_failed','unconfigured'].includes(row.whatsapp?.state) ||
-      row.whatsapp.attempts !== req.body.attempts)
+  const key = req.body.target ?? 'whatsapp';
+  if (!['whatsapp','whatsappSecond'].includes(key) || !wa.recipients[key] ||
+      !['failed','upload_failed','unconfigured'].includes(row[key]?.state) ||
+      (row[key].suffix && row[key].suffix !== wa.recipients[key].slice(-4)) ||
+      row[key].attempts !== req.body.attempts)
     return res.status(409).json({error:'حدّث حالة الرسالة قبل إعادة المحاولة'});
-  saveAndNotify(data,row,null);
-  res.json(row.whatsapp);
+  saveAndNotify(data,row,null,key);
+  res.json(row[key]);
 });
 
 app.post('/api/collections', auth, (req, res) => {

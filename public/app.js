@@ -292,16 +292,20 @@ function receiptInput() {
 }
 
 function noticeStatus(c) {
-  const n = c.whatsapp;
+  return ['whatsapp','whatsappSecond'].map(key=>recipientStatus(c,key)).join('');
+}
+
+function recipientStatus(c,key) {
+  const n = c[key];
   if (me.role !== 'admin' || !n) return '';
   const labels = {unconfigured:'غير مفعّل', sending:'جارٍ الإرسال',accepted:'قبلت ميتا الطلب',sent:'تم الإرسال',
     delivered:'تم التسليم على واتساب',read:'تمت القراءة',failed:'فشل الإرسال',upload_failed:'فشل رفع الإيصال',unknown:'تعذّر تأكيد الإرسال'};
   const stalled = n.state==='sending' && Date.now()-Date.parse(n.updatedAt)>60000;
   const text = labels[stalled ? 'unknown' : n.state] || 'قيد التحقق';
   const retry = (c.whatsappReady ?? dashboardData?.whatsappReady) && ['failed','upload_failed','unconfigured'].includes(n.state);
-  return `<div class="wa-status"><small>واتساب · ${text}${n.attempts>1?' · تمت إعادة المحاولة':''}${n.code?' · '+Number(n.code):''}</small>
+  return `<div class="wa-status"><small>واتساب ${n.suffix ? '••••'+escapeHtml(n.suffix) : ''} · ${text}${n.attempts>1?' · تمت إعادة المحاولة':''}${n.code?' · '+Number(n.code):''}</small>
     <button type="button" class="secondary" data-wa-view="${escapeHtml(c.id)}">تفاصيل وتحديث</button>
-    ${retry ? `<button type="button" class="secondary" data-wa-retry="${escapeHtml(c.id)}" data-attempts="${Number(n.attempts)}">${n.attempts?'إعادة المحاولة':'إرسال الآن'}</button>` : ''}</div>`;
+    ${retry ? `<button type="button" class="secondary" data-wa-retry="${escapeHtml(c.id)}" data-target="${key}" data-attempts="${Number(n.attempts)}">${n.attempts?'إعادة المحاولة':'إرسال الآن'}</button>` : ''}</div>`;
 }
 
 async function showCollectionNotice(id) {
@@ -324,7 +328,7 @@ document.addEventListener('click',buttonGuard.wrap(async event=>{
   if (button.dataset.waRetry) {
     if (!confirm('إرسال إشعار نصي للإدارة بدون مرفق؟')) return;
     try {
-      await api('/api/collections/'+encodeURIComponent(id)+'/whatsapp',{method:'POST',body:JSON.stringify({attempts:Number(button.dataset.attempts)})});
+      await api('/api/collections/'+encodeURIComponent(id)+'/whatsapp',{method:'POST',body:JSON.stringify({target:button.dataset.target,attempts:Number(button.dataset.attempts)})});
     } catch(error) { toast(error.message); return; }
   }
   await showCollectionNotice(id);
