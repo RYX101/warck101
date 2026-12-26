@@ -303,6 +303,8 @@ app.get('/api/dashboard', auth, (req, res) => {
   const storeData = stores.map(store => {
     const latestCollection = latestByStore.get(store.id) || null;
     const collections = data.collections.filter(c => c.storeId === store.id && c.date === date);
+    const received = collections.filter(c => !c.pendingHandover);
+    const receivedCashCents = received.reduce((sum,c) => sum + Math.round(Number(c.cash)*100), 0);
     const expenses = data.expenses.filter(e => e.storeId === store.id && e.date === date);
     const cash = collections.reduce((sum, c) => sum + Number(c.cash), 0);
     const network = collections.reduce((sum, c) => sum + Number(c.network), 0);
@@ -311,13 +313,15 @@ app.get('/api/dashboard', auth, (req, res) => {
     const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
     const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id && String(c.date).startsWith(month)).reduce((sum, c) => sum + Number(c.network), 0);
     const entries = collectionDetails(data,data.collections.filter(c => c.storeId === store.id && (c.date === latestCollection?.date || c.pendingHandover)));
-    return { ...store, entries, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
+    return { ...store, entries, receivedCashCents, receivedCount: received.length, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
   const safeCash = getSafeCash(data);
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
-  res.json({ date, deletions:deletionNotices(data,req.user.id), receiptTypes, whatsappReady:!!wa, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+  const receivedCashTotal = storeData.reduce((sum, store) => sum + store.receivedCashCents, 0) / 100;
+  const receivedStores = storeData.filter(store => store.receivedCount > 0).length;
+  res.json({ date, receivedCashTotal, receivedStores, deletions:deletionNotices(data,req.user.id), receiptTypes, whatsappReady:!!wa, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
 app.post('/api/stores', auth, admin, (req, res) => {

@@ -33,7 +33,8 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const adminCookie=cookie;
   const access='/api/employees/'+owner.id+'/collection-access';
   const dashboard=()=>call('/api/dashboard');
-  const before=(await dashboard()).safeCash;
+  const initial=await dashboard();
+  const before=initial.safeCash;
   await call('/api/login',{username:'workerA',password:'6789'});
   const workerCookie=cookie;
   const draft={storeId:store.id,shift:'الشفت الأول',cash:105.25,network:85,expense:5,submissionId:'first',pendingHandover:false,collectorUsername:'ff'};
@@ -71,6 +72,8 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const nextMonth=await call('/api/dashboard?date=2099-01-01');
   const empty=nextMonth.stores.find(s=>s.id===store.id);
   assert.equal(empty.latestCollection,null);
+  assert.equal((await dashboard()).receivedCashTotal,initial.receivedCashTotal);
+  assert.equal((await dashboard()).receivedStores,initial.receivedStores);
   assert.equal(empty.entries[0].id,row.id);
   cookie=workerCookie;
   const path='/api/collections/'+row.id;
@@ -81,6 +84,8 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   assert.equal((await dashboard()).safeCash,before);
   await call(path+'/receive',{...draft,cash:99},'POST',409);
   await Promise.all([receive(),receive()]);
+  assert.equal((await dashboard()).receivedCashTotal,initial.receivedCashTotal+105.25);
+  assert.equal((await dashboard()).receivedStores,initial.receivedStores+1);
   await call(path+'?pendingOnly=1',draft,'DELETE',409);
   assert.equal((await dashboard()).safeCash,before+105.25);
   assert.equal((await call('/api/safe/transactions')).filter(t=>t.collectionId===row.id).length,1);
@@ -96,6 +101,8 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   assert.equal(daily.report.find(r=>r.store.id===store.id).secondShift.cash,105.25);
   const result=await dashboard();
   assert.equal(result.safeCash,before+125.25);
+  assert.equal(result.receivedCashTotal,initial.receivedCashTotal+125.25);
+  assert.equal(result.receivedStores,initial.receivedStores+1);
   const january=await call('/api/dashboard?date=2099-01-01');
   assert.equal(january.safeCash,result.safeCash);
   assert.equal(january.networkTotal,0);

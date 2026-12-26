@@ -445,3 +445,36 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 .receipt-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .receipt-actions .danger-button{color:#ac231b;background:#fff4f2;border:1px solid #f0c1bb;border-radius:12px;padding:10px 16px;font-weight:bold}
 .deleted-notice{border:1px solid #facac4;border-radius:16px;background:#fff3f1;color:#92271d;margin:10px 0;padding:14px;line-height:1.7;overflow-wrap:anywhere}
+
+html { overscroll-behavior-y: contain; }
+#pullStatus {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10000;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 10px 18px;
+  border-radius: 24px;
+  background: #fff;
+  color: #205616;
+  box-shadow: 0 3px 16px #10240a30;
+  font: bold 14px Tahoma, Arial, sans-serif;
+}
+#pullStatus.ready { background: #286b19; color: white; }
+
+#dashboardView .received-summary {
+  position:absolute;
+  inset-inline:5px;
+  bottom:6px;
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:2px 8px;
+  font-size:clamp(12px, 3vw, 15px);
+  line-height:1.4;
+  color:#443485;
+}
+.received-summary b { overflow-wrap:anywhere }
+#dashboardView .stat-card:has(.received-summary)::before { height:96px }

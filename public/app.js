@@ -532,6 +532,8 @@ async function loadDashboard(date = today) {
   renderAlerts(dashboardData.documentAlerts);
   $('#safeCash').textContent = money(dashboardData.safeCash);
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
+  $('#receivedStores').textContent = 'المستلم من المحلات (' + dashboardData.receivedStores + ')';
+  $('#receivedCashTotal').textContent = payMoney(dashboardData.receivedCashTotal);
   $('#networkTotal').textContent = money(dashboardData.dailyNetworkTotal);
   $('#activeStores').textContent = dashboardData.stores.length;
   const cards = dashboardData.stores.map((store) => {
