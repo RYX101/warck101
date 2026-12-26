@@ -441,3 +441,7 @@ body:has(.worker-portal:not(.hidden)){background:#f2f2f4}
 
 .wa-status{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px}
 .wa-status .secondary{font-size:12px;padding:5px 9px;min-height:34px}
+
+.receipt-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.receipt-actions .danger-button{color:#ac231b;background:#fff4f2;border:1px solid #f0c1bb;border-radius:12px;padding:10px 16px;font-weight:bold}
+.deleted-notice{border:1px solid #facac4;border-radius:16px;background:#fff3f1;color:#92271d;margin:10px 0;padding:14px;line-height:1.7;overflow-wrap:anywhere}

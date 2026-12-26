@@ -105,3 +105,24 @@ test('worker requests, unique store totals, manager pricing and one-time deliver
   assert.equal(status,200);
   assert.deepEqual(data.deliveries.at(-1).lines.map(l=>l.total),[167,200,225]);
 });
+
+test('January keeps pending orders and allows December history without changing orders',()=>{
+  const data={orders:[
+    {id:'p',employeeId:'w',date:'2026-12-31',lines:[]},
+    {id:'d',employeeId:'w',date:'2026-12-29',delivered:'2026-12-30',lines:[]}
+  ]};
+  const handlers={};
+  registerOrders({get(path,a,b,h){handlers[path]=h;},post(){}},{
+    today:()=>'2027-01-01',readData:()=>data,getWorkerEmployee:()=>({employee:{id:'w'}})
+  });
+  for(const path of ['/api/orders','/api/orders/mine']) {
+    function dates(month) {
+      let result;
+      handlers[path]({user:{id:'u'},query:{month}},{json(v){result=v;}});
+      return result.orders.map(o=>o.date);
+    }
+    assert.deepEqual(dates(),['2026-12-31']);
+    assert.deepEqual(dates('2026-12'),['2026-12-29','2026-12-31']);
+  }
+  assert.equal(data.orders.length,2);
+});

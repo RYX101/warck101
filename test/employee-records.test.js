@@ -27,14 +27,15 @@ test('worker payroll excludes other employees, other months, photos and private 
  assert.equal(JSON.stringify(result).includes('private'),false);
 });
 
-test('monthly salary excludes previous balances and payments',()=>{
+test('carry unpaid salary, excluding retired manual balances',()=>{
  const emp={id:'e',salary:2100};
  const data={employeeDeductions:[],payrollBalances:[{employeeId:'e',side:'due',month:'2026-12',amount:500,delta:50000}],
    payrollDeliveries:[{employeeId:'e',month:'2026-12',amount:1000}]};
  assert.equal(payroll(data,emp,'2026-12').remaining,1100);
- assert.equal(payroll(data,emp,'2027-01').remaining,2100);
+ assert.equal(payroll(data,emp,'2027-01').remaining,3200);
  data.employeeDeductions.push({employeeId:'e',month:'2026-12',amount:100});
  assert.equal(payroll(data,emp,'2026-12').remaining,1000);
+ assert.equal(payroll(data,emp,'2027-01').carryForward,1000);
 });
 
 test('one-time salary additions are scoped to the employee and month',()=>{
@@ -73,4 +74,33 @@ test('partial repayment and waiver reduce only the selected outstanding balance'
  assert.equal(result.owed,55.75);
  assert.equal(result.debts.find(d=>d.id==='x').amount,50);
  assert.deepEqual(result.settlements.map(s=>s.method),['waiver','salary','manual']);
+});
+
+test('unpaid salary continues across years and gaps without duplicating payouts',()=>{
+ const emp={id:'a',salary:2100};
+ const data={employeeDeductions:[],payrollDeliveries:[]};
+ assert.equal(payroll(data,emp,'2027-01').remaining,4200);
+ assert.equal(payroll(data,emp,'2027-02').remaining,6300);
+ data.payrollDeliveries.push({employeeId:'a',month:'2026-12',amount:1050});
+ assert.equal(payroll(data,emp,'2027-01').carryForward,1050);
+ data.payrollDeliveries.push({employeeId:'a',month:'2027-01',amount:3150});
+ assert.equal(payroll(data,emp,'2027-01').remaining,0);
+ assert.equal(payroll(data,emp,'2026-12').payable,0);
+ assert.equal(payroll(data,emp,'2027-02').remaining,2100);
+ assert.equal(data.payrollDeliveries.length,2);
+ data.payrollDeliveries.pop();
+ assert.equal(payroll(data,emp,'2027-02').carryForward,3150);
+});
+
+test('carry starts at Riyadh hiring month and honors salary changes, extras and deductions',()=>{
+ const emp={id:'a',createdAt:'2026-12-31T21:01:00Z',salary:2300,initialSalary:2100,salaryHistory:{'2027-02':2300}};
+ const data={employeeDeductions:[{employeeId:'a',month:'2027-01',amount:75.25}],
+  payrollDeliveries:[{employeeId:'a',month:'2027-01',amount:500.50}],
+  payrollExtras:{'2027-01':[{employeeId:'a',amount:100}]}};
+ assert.equal(payroll(data,emp,'2027-01').carryForward,0);
+ const feb=payroll(data,emp,'2027-02');
+ assert.equal(feb.salary,2300);
+ assert.equal(feb.carryForward,1624.25);
+ assert.equal(feb.remaining,3924.25);
+ assert.equal(payroll(data,emp,'2027-04').remaining,8524.25);
 });

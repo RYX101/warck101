@@ -44,11 +44,22 @@ function applyPrivacy() {
     }
   });
 }
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()).replace(/\//g, '-');
-const businessDate = (() => {
-  const [year, month, day] = today.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
-})();
+const riyadhDate = () => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Riyadh' }).format(new Date()).replace(/\//g,'-');
+function defaultBusinessDate(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  // The usual previous-day entry must not reopen the closed month on the first.
+  return day === 1 ? date : new Date(Date.UTC(year,month-1,day-1)).toISOString().slice(0,10);
+}
+let today = riyadhDate();
+let businessDate = defaultBusinessDate(today);
+for (const [id,load] of Object.entries({ordersMonth:loadOrders,mineMonth:loadMyOrders,safeMonth:loadSafe,salaryMonth:loadStatement})) {
+  const input = document.getElementById(id);
+  input.value = today.slice(0,7);
+  input.onchange = () => {
+    if (!input.value) input.value = today.slice(0,7);
+    load().catch(error=>toast(error.message));
+  };
+}
 const money = (n) => new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR', maximumFractionDigits: 0 }).format(Number(n) || 0);
 const formatDateTime = (value) => value ? new Intl.DateTimeFormat('ar-SA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(value)) : '—';
 const formatShiftHours = (start, end) => start && end ? `${start} – ${end}${end <= start ? ' (اليوم التالي)' : ''}` : 'غير محدد';
@@ -225,7 +236,7 @@ async function initApp(sessionUser = null) {
   $('#userName').textContent = me.name;
   $('#userRole').textContent = me.role === 'admin' ? 'مدير النظام' : 'عامل تحصيل';
   $('#avatar').textContent = me.name.slice(0, 1);
-  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
+  updateBusinessLabel();
   $$('.admin-only').forEach((element) => element.style.display = me.role === 'admin' ? '' : 'none');
   await loadDashboard();
   const collection = new URLSearchParams(location.search).get('collection');
@@ -334,6 +345,15 @@ document.addEventListener('click',buttonGuard.wrap(async event=>{
   await showCollectionNotice(id);
 }));
 
+function showDeletionNotices(container, rows = []) {
+  $(container).innerHTML = rows.map(c=>`<div class="deleted-notice">
+    <strong>تم حذف التحصيل من قِبل المدير</strong>
+    <div>${escapeHtml(c.storeName)} · ${escapeHtml(c.date)} · ${escapeHtml(c.shift)}</div>
+    <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
+    <small>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></small>
+  </div>`).join('');
+}
+
 function receiptRows(entries = []) {
   return entries.map(c => {
     const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
@@ -344,26 +364,39 @@ function receiptRows(entries = []) {
         <strong class="receipt-state ${c.pendingHandover ? 'waiting' : c.inSafe ? 'paid' : ''}">${status}</strong>
         ${noticeStatus(c)}
       </div>
-      ${c.pendingHandover && me.role === 'admin' ? `<button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>` : ''}
+      ${c.pendingHandover && me.role === 'admin' ? `<div class="receipt-actions"><button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>
+        <button type="button" class="danger-button" data-delete-pending="${escapeHtml(c.id)}" data-updated="${escapeHtml(c.updatedAt || '')}" data-network="${Number(c.network)}">حذف</button></div>` : ''}
     </div>`;
   }).join('');
 }
 
 document.addEventListener('click', buttonGuard.wrap(async event => {
-  const button = event.target.closest('[data-receive]');
+  const button = event.target.closest('[data-receive],[data-delete-pending]');
   if (!button || button.disabled) return;
-  const {receive,store,cash,details} = button.dataset;
-  if (!confirm(`تأكيد استلام ${payMoney(Number(cash))} كاش؟\n${details}`)) return;
-  button.disabled = true;
+  const actions = button.closest('.receipt-actions');
+  const {receive,store,cash,details} = actions.querySelector('[data-receive]').dataset;
+  const deleting = button.hasAttribute('data-delete-pending');
+  const network = Number(button.dataset.network);
+  const prompt = deleting
+    ? `حذف هذا التحصيل المعلّق فقط؟\n${details}\nالكاش ${payMoney(Number(cash))} · الشبكة ${payMoney(network)}\nرقم العملية ${receive}\nسيظهر للعامل إشعار بالحذف.`
+    : `تأكيد استلام ${payMoney(Number(cash))} كاش؟\n${details}`;
+  if (!confirm(prompt)) return;
+  const buttons = actions.querySelectorAll('button');
+  buttons.forEach(b=>b.disabled=true);
   try {
-    await api('/api/collections/'+encodeURIComponent(receive)+'/receive',{
-      method:'POST',body:JSON.stringify({cash:Number(cash),storeId:store})
-    });
+    const path = '/api/collections/'+encodeURIComponent(receive);
+    if (deleting) {
+      await api(path+'?pendingOnly=1',{method:'DELETE',body:JSON.stringify({
+        cash:Number(cash),network,storeId:store,updatedAt:button.dataset.updated
+      })});
+    } else {
+      await api(path+'/receive',{method:'POST',body:JSON.stringify({cash:Number(cash),storeId:store})});
+    }
     if (button.closest('#modal')) closeModal();
     await loadDashboard();
     if ($('#reportsView').classList.contains('active')) await loadReport();
-    toast('تم تأكيد التسليم');
-  } catch (error) { toast(error.message); button.disabled = false; }
+    toast(deleting ? 'تم حذف التحصيل وإشعار العامل' : 'تم تأكيد التسليم');
+  } catch (error) { toast(error.message); buttons.forEach(b=>b.disabled=false); }
 }));
 
 document.addEventListener('change', async event => {
@@ -387,14 +420,21 @@ function renderWorkerCollections(access) {
     ${access.store ? `<button class="primary" onclick="openCollection()">تسجيل تحصيل · ${escapeHtml(access.store.name)}</button>` : '<p>يلزم تحديد محل واحد للعامل أو تسجيل الحضور في المحل.</p>'}
     ${receiptRows(access.entries)}` : '';
   if (access) $('#refreshReceipts').onclick = buttonGuard.wrap(async () => {
-    try { renderWorkerCollections((await api('/api/attendance/me')).collectionAccess); }
+    try { await refreshWorkerCollections(); }
     catch (error) { toast(error.message); }
   });
+}
+
+async function refreshWorkerCollections() {
+  const state = await api('/api/attendance/me');
+  showDeletionNotices('#workerCollectionsDeletions',state.deletions);
+  renderWorkerCollections(state.collectionAccess);
 }
 
 async function loadWorkerPortal() {
   const state = await api('/api/attendance/me');
   renderWorkerDocuments(state.documents);
+  showDeletionNotices('#workerCollectionsDeletions',state.deletions);
   workerReceiptTypes = state.receiptTypes || [];
   renderWorkerCollections(state.collectionAccess);
   workerAttendanceStores = state.stores || [];
@@ -489,6 +529,7 @@ async function loadWorkerPortal() {
 
 async function loadDashboard(date = businessDate) {
   dashboardData = await api(`/api/dashboard?date=${encodeURIComponent(date)}`);
+  showDeletionNotices('#storeCardsDeletions',dashboardData.deletions);
   renderAlerts(dashboardData.documentAlerts);
   $('#safeCash').textContent = money(dashboardData.safeCash);
   $('#dailyCashTotal').textContent = money(dashboardData.dailyCashTotal);
@@ -506,7 +547,7 @@ async function loadDashboard(date = businessDate) {
         <div><span>الكاش</span><strong>${payMoney(last.cash)}</strong></div>
         <div><span>الشبكة</span><strong>${payMoney(last.network)}</strong></div>
         <div><span>المصروفات</span><strong>${payMoney(last.expense)}</strong></div>
-      </div>` : '<p class="muted">لم يُسجّل تحصيل لهذا المحل بعد</p>'}
+      </div>` : '<p class="muted">لا توجد تحصيلات لهذا الشهر</p>'}
       ${receiptRows(store.entries)}
       <div class="store-actions" style="margin-top:14px">
         <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
@@ -544,12 +585,16 @@ async function loadStores(refresh = false) {
   markViewFresh('stores');
 }
 
+let safeVersion = 0;
 async function loadSafe() {
+  const version = ++safeVersion;
+  const month = $('#safeMonth').value || today.slice(0,7);
   const [data, transactions, destinations] = await Promise.all([
-    api(`/api/dashboard?date=${businessDate}`),
-    api('/api/safe/transactions'),
+    api(`/api/dashboard?date=${month}-01`),
+    api('/api/safe/transactions?month='+encodeURIComponent(month)),
     me?.role === 'admin' ? api('/api/safe/destinations') : Promise.resolve([])
   ]);
+  if (version !== safeVersion) return;
   const withdrawals = transactions.filter(transaction => transaction.type === 'withdrawal').sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const tables = destinations.map(destination => {
     const rows = withdrawals.filter(transaction => transaction.destination === destination);
@@ -566,7 +611,7 @@ async function loadSafe() {
     unspecifiedTable = `<div class="panel table-wrap" style="margin-top:16px"><div style="padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between"><strong>غير محدد</strong><strong>${money(total)}</strong></div><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ المسحوب</th><th>المستلم</th><th>الملاحظات</th><th>الإجراءات</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
   const emptyContent = me?.role === 'admin' ? 'اضغط «سحب من الصندوق» لإنشاء جهة سحب جديدة.' : 'لا توجد سحوبات مسجلة';
-  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>الرصيد الحالي</p><strong>${money(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة المحصلة</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || `<div class="panel empty" style="margin-top:16px">${emptyContent}</div>`}${tables ? unspecifiedTable : ''}`;
+  $('#safeContent').innerHTML = `<div class="summary-grid"><article class="stat-card"><span class="icon green">₪</span><div><p>رصيد الصندوق الحالي</p><strong>${payMoney(data.safeCash)}</strong></div></article><article class="stat-card"><span class="icon blue">▣</span><div><p>إجمالي الشبكة للشهر المحدد</p><strong>${money(data.networkTotal)}</strong></div></article></div>${tables || unspecifiedTable || `<div class="panel empty" style="margin-top:16px">${emptyContent}</div>`}${tables ? unspecifiedTable : ''}`;
   $$('#safeContent [data-withdrawal-destination]').forEach(button => {
     button.onclick = () => window.openWithdrawal(button.dataset.withdrawalDestination);
   });
@@ -755,12 +800,13 @@ async function loadEmployees() {
         <div class="employee-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>الصورة</th><th>الإجراء</th></tr></thead><tbody>${deductionsRows || '<tr><td colspan="5" class="empty">لا توجد خصومات</td></tr>'}</tbody></table></div>
       </section>
       <section hidden id="salary-${id}">
+        ${carrySummary(details)}
         <div class="employee-stats">
           <div class="employee-stat"><span>الراتب</span><strong>${payMoney(details.salary)}</strong></div>
           <div class="employee-stat"><span>المسلّم</span><strong>${payMoney(details.paid)}</strong></div>
           <div class="employee-stat"><span>المتبقي</span><strong>${payMoney(details.remaining)}</strong></div>
         </div>
-        <button class="primary" ${details.remaining > 0 ? '' : 'disabled'} onclick="buttonGuard.wait(event, openPayrollDelivery('${id}'))">تسليم راتب</button>
+        <button class="primary" ${details.payable > 0 ? '' : 'disabled'} onclick="buttonGuard.wait(event, openPayrollDelivery('${id}'))">تسليم راتب</button>
         ${deliveryRows ? `<details class="employee-fold"><summary>إدارة الدفعات</summary><div class="employee-table-scroll"><table class="table"><thead><tr><th>المبلغ</th><th>طريقة التسليم / البيان</th><th>الإجراء</th></tr></thead><tbody>${deliveryRows}</tbody></table></div></details>` : ''}
         <div class="staff-debts" data-worker="${id}">${debtList(details,id)}</div>
       </section>
@@ -960,6 +1006,7 @@ window.openWithdrawal = (destination) => {
     try {
       await api('/api/safe/transaction', { method:'POST', body:JSON.stringify(body) });
       closeModal();
+      $('#safeMonth').value = body.date.slice(0,7);
       await loadDashboard();
       await loadSafe();
       toast('تم تسجيل السحبية');
@@ -1217,7 +1264,7 @@ window.editDeduction = async (deductionId) => {
 window.openPayrollDelivery = async (employeeId) => {
   const month = $('#employeesMonth').value || today.slice(0,7);
   const details = await api(`/api/employees/${employeeId}/details?month=${encodeURIComponent(month)}`);
-  openModal('تسليم راتب', `<form id="payrollDeliveryForm"><div class="form-grid"><label class="field">المتبقي من الراتب<input value="${details.remaining}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.remaining}" step="0.01" required></label><label class="field">طريقة التسليم<select name="paymentMethod" required><option value="cash">كاش من الصندوق</option><option value="transfer">تحويل بنكي</option></select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><p class="muted">الكاش يُخصم من الصندوق، والتحويل يُسجّل كراتب مسلّم دون تغيير رصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
+  openModal('تسليم راتب', `<form id="payrollDeliveryForm">${carrySummary(details)}<div class="form-grid"><label class="field">المتاح للتسليم<input value="${details.payable}" disabled></label><label class="field">المبلغ المسلّم<input name="amount" type="number" min="0.01" max="${details.payable}" step="0.01" required></label><label class="field">طريقة التسليم<select name="paymentMethod" required><option value="cash">كاش من الصندوق</option><option value="transfer">تحويل بنكي</option></select></label><label class="field">التاريخ<input name="date" type="date" value="${today}" required></label><label class="field full">البيان<input name="note" placeholder="اختياري"></label></div><p class="muted">الكاش يُخصم من الصندوق، والتحويل يُسجّل كراتب مسلّم دون تغيير رصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">تسليم الراتب</button></div></form>`);
   $('#payrollDeliveryForm').onsubmit = buttonGuard.wrap(async event => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.month = month; try { await api(`/api/employees/${employeeId}/payroll-deliveries`, {method:'POST', body:JSON.stringify(body)}); closeModal(); await loadEmployees(); await loadDashboard(); toast('تم تسليم الراتب'); } catch(error){toast(error.message)} });
 };
 
@@ -1623,7 +1670,7 @@ async function loadMyOrders() {
   const version = ++mineVersion;
   const submit = $('#orderForm button');
   try {
-    const { items, orders } = await api('/api/orders/mine');
+    const { items, orders } = await api('/api/orders/mine?month='+encodeURIComponent($('#mineMonth').value));
     if (version !== mineVersion) return;
     const selected = new Set($$('#orderItems input:checked').map(i => i.dataset.item));
     $('#orderItems').innerHTML = groupedItems(items,item => `
@@ -1652,6 +1699,7 @@ $('#orderForm').onsubmit = buttonGuard.wrap(async event => {
     for (const input of $$('#orderItems input')) input.checked = false;
     $('#workerSearch').value = '';
     searchWorkerItems();
+    $('#mineMonth').value = riyadhDate().slice(0,7);
     toast('تم إرسال الطلب للمدير');
     await loadMyOrders();
   } catch (error) { toast(error.message); }
@@ -1678,7 +1726,7 @@ let ordersVersion = 0;
 async function loadOrders() {
   const version = ++ordersVersion;
   try {
-    const { orders, summary } = await api('/api/orders');
+    const { orders, summary } = await api('/api/orders?month='+encodeURIComponent($('#ordersMonth').value));
     if (version !== ordersVersion) return;
     const drafts = new Map($$('#ordersList [data-deliver]').map(button => [
       button.dataset.deliver, new Map([...button.closest('.order-card').querySelectorAll('input')].map(input => [draftKey(input),input.value]))
@@ -1860,19 +1908,29 @@ async function refreshDocuments() {
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshDocuments();
+  if (!document.hidden && me?.role==='worker' && today===riyadhDate()) refreshWorkerCollections().catch(()=>{});
 });
 setInterval(() => { if (!document.hidden) refreshDocuments(); }, 3600000);
 
 let statementVersion = 0;
+function carrySummary(statement) {
+  const carry = statement.carryForward > 0
+    ? `<div class="pay-row"><span>متبقي الرواتب السابقة</span><strong>${payMoney(statement.carryForward)}</strong></div>
+       <div class="pay-row"><span>المستحق بعد الخصومات وقبل التسليم</span><strong>${payMoney(statement.net)}</strong></div>` : '';
+  const settled = statement.remaining > statement.payable
+    ? `<small>تمت تسوية ${payMoney(statement.remaining-statement.payable)} في أشهر لاحقة. المتاح للتسليم ${payMoney(statement.payable)}</small>` : '';
+  return carry + settled;
+}
+
 async function loadStatement() {
   const version = ++statementVersion;
   const box = $('#salaryStatement');
   box.textContent = 'جارٍ تحميل كشف الراتب…';
   try {
-    const statement = await api('/api/payroll/me');
+    const statement = await api('/api/payroll/me?month='+encodeURIComponent($('#salaryMonth').value));
     if (version !== statementVersion) return;
     const entries = [['الراتب',statement.salary],['المسلّم',statement.paid],['المتبقي',statement.remaining]];
-    box.innerHTML = entries.map(([name,amount]) =>
+    box.innerHTML = carrySummary(statement) + entries.map(([name,amount]) =>
       `<div class="pay-row"><span>${name}</span><strong>${supplyMoney(Math.round(amount*100))}</strong></div>`).join('') +
       (statement.deductions.length ? `<details><summary>الخصومات · ${payMoney(statement.deductionsTotal)}</summary>${statement.deductions.map(d =>
         `<div class="pay-row">${escapeHtml(d.description)}<strong>${payMoney(d.amount)}</strong></div>`).join('')}</details>` : '');
@@ -1976,3 +2034,45 @@ $('#employeesContent').addEventListener('click', buttonGuard.wrap(async event =>
     finally { submit.disabled = false; }
   });
 }));
+
+
+function updateBusinessLabel() {
+  $('#todayLabel').textContent = `يوم العمل: ${new Intl.DateTimeFormat('ar-SA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Riyadh' }).format(new Date(`${businessDate}T12:00:00Z`))}`;
+}
+
+// Advance the defaults of a tab left open overnight without closing a draft or camera.
+async function refreshCalendar() {
+  const next = riyadhDate();
+  if (next === today || document.hidden) return;
+  const month = next.slice(0,7);
+  const monthChanged = today.slice(0,7) !== month;
+  const previousBusinessDate = businessDate;
+  today = next;
+  businessDate = defaultBusinessDate(next);
+  if (monthChanged) {
+    for (const id of ['reportMonth','employeesMonth','balanceMonth','ordersMonth','mineMonth','salaryMonth','safeMonth']) {
+      $('#'+id).value = month;
+    }
+  }
+  if (monthChanged || $('#reportDate').value === previousBusinessDate) $('#reportDate').value = businessDate;
+  viewRefreshTimes.clear();
+  if (!me) return;
+  try {
+    if (me.role === 'worker') {
+      if (!workerCameraStream && !workerAttendanceSubmitting) await loadWorkerPortal();
+      else { await refreshWorkerCollections(); await loadMyOrders(); }
+      if ($('#salaryDetails').open) await loadStatement();
+    } else {
+      updateBusinessLabel();
+      await loadDashboard();
+      const active = $('.view.active')?.id;
+      if (active === 'storesView') await loadStores();
+      if (active === 'reportsView') await loadReport();
+      if (active === 'safeView') await loadSafe();
+      if (active === 'ordersView') await loadOrders();
+      if (active === 'employeesView') await loadEmployees();
+    }
+  } catch(error) { toast(error.message); }
+}
+setInterval(refreshCalendar, 30000);
+document.addEventListener('visibilitychange',refreshCalendar);

@@ -12,7 +12,7 @@
   <script src="/install.js?v=guard1" defer></script>
   <meta name="application-name" content="فيتامين دي للعصائر">
   <title>فيتامين دي للعصائر</title>
-  <link rel="stylesheet" href="/styles.css?v=wa1">
+  <link rel="stylesheet" href="/styles.css?v=month1">
 </head>
 <body>
   <div id="loginScreen" class="login-screen">
@@ -49,7 +49,8 @@
         </div>
         <div class="privacy-row"><button id="privacyToggle" class="privacy-toggle" type="button" title="إخفاء الأرقام" aria-label="إخفاء الأرقام"><span class="eye-icon" aria-hidden="true">◉</span></button></div>
         <div class="toolbar"><div><h3>آخر تحصيل لكل محل</h3><p class="muted">مجموع الشفتات المسجّلة في تاريخ آخر تحصيل لكل محل</p></div><button id="openStoreQuick" class="primary admin-only mobile-only" type="button">＋ محل جديد</button></div>
-        <div id="storeCards" class="store-grid"></div>
+        <div id="storeCardsDeletions" role="status"></div>
+      <div id="storeCards" class="store-grid"></div>
       </section>
 
       <section id="storesView" class="view"><div class="toolbar"><div><h3>المحلات</h3><p class="muted">إدارة المحلات وحركة التحصيل اليومية</p></div><button id="openStore" class="primary admin-only">＋ محل جديد</button></div><div id="storesTable"></div>
@@ -59,7 +60,7 @@
         </div>
       </section>
       <section id="ordersView" class="view">
-        <div class="toolbar"><h3>طلبات العمال</h3><button class="secondary" id="refreshOrders">تحديث الطلبات</button></div>
+        <div class="toolbar"><h3>طلبات العمال</h3><label>الشهر <input id="ordersMonth" type="month" class="date-input"></label><button class="secondary" id="refreshOrders">تحديث الطلبات</button></div>
         <div class="item-search">
           <input type="search" id="managerSearch" aria-label="بحث باسم الصنف" placeholder="ابحث باسم الصنف…" autocomplete="off" enterkeyhint="search">
           <button class="secondary" type="button" hidden>مسح البحث</button>
@@ -95,7 +96,7 @@
           <div class="panel supply-footer"><strong id="deliveryTotal"></strong><button class="primary" disabled>تأكيد التوريد</button></div>
         </form>
       </section>
-      <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
+      <section id="safeView" class="view"><div class="toolbar"><div><h3>الصندوق</h3><p class="muted">الكاش فقط — الشبكة تظهر منفصلة</p></div><label>الشهر <input id="safeMonth" type="month" class="date-input"></label><button id="openWithdrawal" class="primary admin-only">− سحب من الصندوق</button></div><div id="safeContent"></div></section>
       <section id="reportsView" class="view"><div class="toolbar"><div><h3>تقارير المحلات</h3></div><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="reportStore" class="date-input"></select><input id="reportDate" type="date" class="date-input"><input id="reportMonth" type="month" class="date-input"></div></div><div id="reportContent"></div></section>
       <section id="employeesView" class="view"><div class="toolbar"><div><h3>العمال والرواتب</h3><p class="muted">سجل الحضور بالصور والأوقات، والرواتب والخصومات</p></div><div style="display:flex;gap:8px"><input id="employeesMonth" type="month" class="date-input"><button id="openEmployee" class="primary">＋ عامل جديد</button></div></div>
         <aside id="documentAlerts" class="hidden" role="status"></aside>
@@ -142,10 +143,11 @@
     <section class="panel worker-finance">
       <details id="salaryDetails">
         <summary>راتبي وخصوماتي</summary>
-        <div id="salaryStatement" aria-live="polite"></div>
+        <label>الشهر <input id="salaryMonth" type="month" class="date-input"></label><div id="salaryStatement" aria-live="polite"></div>
       </details>
     </section>
-    <section id="workerCollections" class="panel hidden"></section>
+    <div id="workerCollectionsDeletions" role="status"></div>
+      <section id="workerCollections" class="panel hidden"></section>
     <section class="panel worker-orders">
       <div class="toolbar"><h3><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 7 4.5V10l-5 2.5v6L12 23l10-4.5v-6L17 10V4.5ZM7 4.5 12 7l5-2.5M12 7v5.5L7 10m5 2.5 5-2.5M2 12.5 12 17l10-4.5M12 17v6"/></svg>طلب بضائع</h3><button class="secondary" id="refreshMine"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 5v6h-6m6 0a9 9 0 1 0-1 6"/></svg>تحديث</button></div>
         <div class="item-search">
@@ -158,7 +160,7 @@
         <div id="orderItems"></div>
         <button class="primary full" disabled>إرسال الطلب</button>
       </form>
-      <h3>آخر طلباتي</h3><div id="myOrders"></div>
+      <h3>آخر طلباتي</h3><label>الشهر <input id="mineMonth" type="month" class="date-input"></label><div id="myOrders"></div>
     </section>
     <button type="button" class="install-app" hidden>تثبيت التطبيق</button>
     <button id="workerLogoutBtn" class="secondary full" type="button">تسجيل الخروج</button>
@@ -175,6 +177,6 @@
     <form method="dialog"><button class="primary">تم</button></form>
   </dialog>
   <div id="toast" class="toast"></div>
-  <script src="/app.js?v=wa2"></script>
+  <script src="/app.js?v=carry1"></script>
 </body>
 </html>

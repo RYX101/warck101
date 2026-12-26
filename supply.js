@@ -1,3 +1,12 @@
+import {validMonth} from './employee-records.js';
+
+// Pending orders stay actionable across the boundary. Archive by delivery month.
+function visibleOrders(data, month, current) {
+  return (data.orders || []).filter(o => o.delivered
+    ? String(o.delivered).startsWith(month)
+    : month === current || String(o.date).startsWith(month));
+}
+
 const categories = ['بلاستيكات', 'فواكه', 'الثلاجة'];
 
 // Older items have no category. Use recognizable names without changing stored data.
@@ -218,12 +227,15 @@ function priceLines(data, lines, month) {
 
 export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee, readData, writeData, today, uid }) {
   app.get('/api/orders/mine', auth, workerOnly, (req, res) => {
+    const current = today().slice(0,7);
+    const month = req.query?.month ?? current;
+    if (!validMonth(month)) return res.status(400).json({error:'الشهر غير صالح'});
     const data = readData();
     const linked = getWorkerEmployee(data, req.user.id);
     if (!linked) return res.status(403).json({ error: 'حساب العامل غير نشط' });
     const items = (data.supplyItems || []).map(item => ({id:item.id,name:item.name,unit:item.unit,category:categoryOf(item)}));
-    const orders = (data.orders || []).filter(o => o.employeeId === linked.employee.id)
-      .slice(-10).reverse().map(({ storeName, date, delivered, lines }) => ({
+    const orders = visibleOrders(data,month,current).filter(o => o.employeeId === linked.employee.id)
+      .reverse().filter((o,i)=>!o.delivered || i<10).map(({ storeName, date, delivered, lines }) => ({
         storeName, date, delivered, lines: lines.map(l => ({name:l.name,unit:l.unit,category:categoryOf(l)}))
       }));
     res.json({ items, orders });
@@ -261,9 +273,12 @@ export function registerOrders(app, { auth, admin, workerOnly, getWorkerEmployee
   });
 
   app.get('/api/orders', auth, admin, (req, res) => {
+    const current = today().slice(0,7);
+    const month = req.query?.month ?? current;
+    if (!validMonth(month)) return res.status(400).json({error:'الشهر غير صالح'});
     const data = readData();
     const summary = new Map();
-    const orders = (data.orders || []).slice().reverse().map(order => {
+    const orders = visibleOrders(data,month,current).reverse().map(order => {
       if (order.delivered) return {...order,lines:order.lines.map(l=>({...l,category:categoryOf(l)}))};
       const lines = order.lines.map(line => {
         const item = data.supplyItems.find(i => i.id === line.id);

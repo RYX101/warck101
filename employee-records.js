@@ -33,19 +33,64 @@ export function alerts(data, today) {
 export function validMonth(value) {
   return typeof value === 'string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value);
 }
+// December is the first open payroll. Earlier arrears were handled separately.
+const firstPayrollMonth = '2026-12';
+const cents = amount => Math.round(Number(amount) * 100);
+function monthNumber(key) {
+  return Number(key.slice(0,4))*12 + Number(key.slice(5));
+}
+
 export function payroll(data, employee, month) {
   const matches = record => record.employeeId === employee.id && record.month === month;
   const deductions = data.employeeDeductions.filter(matches);
   const deliveries = data.payrollDeliveries.filter(matches);
-  const total = rows => rows.reduce((sum,r) => sum + Math.round(Number(r.amount) * 100), 0) / 100;
+  const total = rows => rows.reduce((sum,r) => sum + cents(r.amount), 0);
   const deductionsTotal = total(deductions);
   const paid = total(deliveries);
-  const rate = Object.keys(employee.salaryHistory || {}).filter(key => key <= month).sort().at(-1);
-  const baseSalary = Number(employee.salaryHistory?.[rate] ?? employee.initialSalary ?? employee.salary);
-  const extra = data.payrollExtras?.[month]?.find(row => row.employeeId === employee.id)?.amount ?? 0;
-  const salary = Math.round((baseSalary + extra) * 100) / 100;
-  const net = Math.round((salary - deductionsTotal) * 100) / 100;
-  return { month, salary, deductionsTotal, net, paid, remaining: Math.max(0, Math.round((net - paid) * 100) / 100),
+  const joined = employee.createdAt ? new Date(employee.createdAt) : null;
+  const joinedMonth = joined && Number.isFinite(joined.getTime())
+    ? new Date(joined.getTime()+3*3600000).toISOString().slice(0,7) : firstPayrollMonth;
+  const start = joinedMonth > firstPayrollMonth ? joinedMonth : firstPayrollMonth;
+  const history = employee.salaryHistory || {};
+  const rates = Object.keys(history).filter(validMonth).sort();
+  const initial = employee.initialSalary ?? employee.salary;
+  const rateAt = key => cents(history[rates.filter(d => d <= key).at(-1)] ?? initial);
+  const extra = key => cents(data.payrollExtras?.[key]?.find(r=>r.employeeId===employee.id)?.amount ?? 0);
+  const salary = rateAt(month) + extra(month);
+
+  // Recompute from recorded movements, never insert a second salary or cash movement.
+  const movements = new Map();
+  let laterPayments = 0;
+  const laterDeductions = new Map();
+  const payments = new Set(data.payrollDeliveries);
+  for (const row of [...data.payrollDeliveries,...data.employeeDeductions]) {
+    if (row.employeeId !== employee.id || !validMonth(row.month) || row.month < start) continue;
+    if (row.month > month) {
+      if (payments.has(row)) laterPayments += cents(row.amount);
+      else laterDeductions.set(row.month,(laterDeductions.get(row.month)||0)+cents(row.amount));
+    }
+    if (row.month < month) movements.set(row.month,(movements.get(row.month)||0)+cents(row.amount));
+  }
+  for (const [key,amount] of laterDeductions) {
+    laterPayments += Math.max(0,amount-rateAt(key)-extra(key));
+  }
+  let carry = 0;
+  if (month > start) {
+    // Accrue unchanged months in a single step, including months without any payment.
+    const changes = new Set([start,...rates,...Object.keys(data.payrollExtras || {}),...movements.keys()]);
+    const periods = [...changes].filter(key=>validMonth(key) && key>=start && key<month).sort();
+    periods.forEach((key,i)=>{
+      const rate = rateAt(key);
+      carry = Math.max(0,carry + rate + extra(key) - (movements.get(key)||0));
+      carry += rate * (monthNumber(periods[i+1] || month)-monthNumber(key)-1);
+    });
+  }
+  const net = salary + carry - deductionsTotal;
+  const remaining = Math.max(0,net-paid);
+  // Later disbursements settle the oldest outstanding salary first.
+  const payable = month < start ? remaining : Math.max(0,remaining-laterPayments);
+  return { month, salary:salary/100, carryForward:carry/100, deductionsTotal:deductionsTotal/100,
+    net:net/100, paid:paid/100, remaining:remaining/100, payable:payable/100,
     deductions: deductions.map(({date,amount,description}) => ({date,amount,description})),
     deliveries: deliveries.map(({date,amount,paymentMethod}) => ({date,amount,paymentMethod})) };
 }

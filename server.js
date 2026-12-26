@@ -268,15 +268,25 @@ app.post('/api/login', loginLimiter, (req, res) => {
 app.post('/api/logout', auth, (req, res) => { res.clearCookie('auth'); res.json({ ok: true }); });
 app.get('/api/me', auth, (req, res) => res.json(req.user));
 
+function deletionNotices(data,userId) {
+  const month=today().slice(0,7);
+  return (data.collectionDeletions || []).filter(c=>c.collectorId===userId &&
+    new Date(c.deletedAt).toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'}).startsWith(month)).slice(-10).reverse()
+    .map(({id,storeName,date,shift,cash,network,deletedAt})=>({id,storeName,date,shift,cash,network,deletedAt}));
+}
+
 app.get('/api/dashboard', auth, (req, res) => {
   if (req.user.role === 'worker') return res.status(403).json({ error: 'غير مصرح' });
   const data = readData();
   const date = String(req.query.date || today());
+  const month = date.slice(0,7);
+  if (!validMonth(month)) return res.status(400).json({error:'الشهر غير صالح'});
   const stores = data.stores.filter(s => s.active && canUseStore(req, s.id));
   // The last entry chooses each store's business date, including backdated entries.
   const latestByStore = new Map();
   for (let i = data.collections.length - 1; i >= 0; i--) {
     const row = data.collections[i];
+    if (!String(row.date).startsWith(month)) continue;
     const last = latestByStore.get(row.storeId) || {
       date:row.date, shift:row.shift, cash:0, network:0, expense:0
     };
@@ -299,7 +309,7 @@ app.get('/api/dashboard', auth, (req, res) => {
     const collectionExpense = collections.reduce((sum, c) => sum + Number(c.expense || 0), 0);
     const expense = collectionExpense + expenses.reduce((sum, e) => sum + Number(e.amount), 0);
     const cashTransferred = data.safeTransactions.filter(t => t.storeId === store.id && t.date === date && t.type === 'transfer').reduce((sum, t) => sum + Number(t.amount), 0);
-    const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id).reduce((sum, c) => sum + Number(c.network), 0);
+    const networkCollectedTotal = data.collections.filter(c => c.storeId === store.id && String(c.date).startsWith(month)).reduce((sum, c) => sum + Number(c.network), 0);
     const entries = collectionDetails(data,data.collections.filter(c => c.storeId === store.id && (c.date === latestCollection?.date || c.pendingHandover)));
     return { ...store, entries, latestCollection, cash, network, networkCollectedTotal, expense, cashTransferred, remainingCash: 0, collections: collections.length };
   });
@@ -307,7 +317,7 @@ app.get('/api/dashboard', auth, (req, res) => {
   const networkTotal = storeData.reduce((sum, store) => sum + Number(store.networkCollectedTotal), 0);
   const dailyCashTotal = storeData.reduce((sum, store) => sum + Number(store.cash), 0);
   const dailyNetworkTotal = storeData.reduce((sum, store) => sum + Number(store.network), 0);
-  res.json({ date, receiptTypes, whatsappReady:!!wa, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
+  res.json({ date, deletions:deletionNotices(data,req.user.id), receiptTypes, whatsappReady:!!wa, documentAlerts: req.user.role === 'admin' ? alerts(data, today()) : undefined, stores: storeData, safeCash, networkTotal, dailyCashTotal, dailyNetworkTotal, users: req.user.role === 'admin' ? data.users : undefined });
 });
 
 app.post('/api/stores', auth, admin, (req, res) => {
@@ -430,6 +440,8 @@ app.post('/api/collections', auth, (req, res) => {
   } else if (!canUseStore({user:actor},storeId)) return res.sendStatus(403);
   const duplicate = submissionId && data.collections.find(c => c.collectorId === actor.id && c.submissionId === submissionId);
   if (duplicate) return res.json(duplicate);
+  if (submissionId && data.collectionDeletions?.some(c=>c.collectorId===actor.id && c.submissionId===submissionId))
+    return res.status(409).json({error:'حذف المدير هذا التحصيل مسبقًا'});
   if ((date && !validExpiry(date)) || typeof shift !== 'string' || typeof submissionId !== 'string')
     return res.status(400).json({error:'بيانات التحصيل غير صحيحة'});
   const store = data.stores.find(s => s.id === storeId && s.active);
@@ -736,6 +748,17 @@ app.delete('/api/collections/:id', auth, (req, res) => {
   if (req.user.role !== 'admin' || !currentManager(data,req))
     return res.status(403).json({error:'التعديل متاح للمدير فقط'});
   if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
+  const linked = data.safeTransactions.some(t=>t.collectionId===collection.id);
+  if (req.query.pendingOnly === '1' && (!collection.pendingHandover || collection.receivedAt || linked ||
+      req.body?.cash !== collection.cash || req.body?.network !== collection.network ||
+      req.body?.storeId !== collection.storeId || (req.body?.updatedAt || '') !== (collection.updatedAt || '')))
+    return res.status(409).json({error:'تغيّر التحصيل أو تم استلامه. حدّث الصفحة قبل المتابعة.'});
+  if (collection.pendingHandover) {
+    const {id,collectorId,submissionId,storeId,date,shift,cash,network} = collection;
+    data.collectionDeletions ??= [];
+    data.collectionDeletions.push({id,collectorId,submissionId,storeId,date,shift,cash,network,
+      storeName:data.stores.find(s=>s.id===storeId)?.name,deletedAt:new Date().toISOString(),deletedBy:req.user.id});
+  }
   data.collections.splice(collectionIndex, 1);
   data.safeTransactions = data.safeTransactions.filter(t => t.collectionId !== collection.id);
   writeData(data);
@@ -787,7 +810,9 @@ app.delete('/api/expenses/:id', auth, (req, res) => {
 
 app.get('/api/safe/transactions', auth, (req, res) => {
   const data = readData();
-  const transactions = data.safeTransactions.filter(t => canUseStore(req, t.storeId));
+  const month = req.query.month ?? today().slice(0,7);
+  if (!validMonth(month)) return res.status(400).json({error:'الشهر غير صالح'});
+  const transactions = data.safeTransactions.filter(t => canUseStore(req, t.storeId) && String(t.date).startsWith(month));
   res.json(transactions);
 });
 
@@ -867,7 +892,7 @@ app.get('/api/employees', auth, admin, (req, res) => {
     const statement = payroll(data, employee, month);
     const loginUser = data.users.find(user => user.id === employee.userId || user.employeeId === employee.id);
     return { ...employee, documents: documentStatus(data, employee, currentDate), loginUsername: loginUser?.username || '',
-      month, baseSalary:employee.salary, salary:statement.salary, deductions:statement.deductionsTotal, paid:statement.paid, remaining:statement.remaining };
+      month, baseSalary:employee.salary, salary:statement.salary, carryForward:statement.carryForward, payable:statement.payable, deductions:statement.deductionsTotal, paid:statement.paid, remaining:statement.remaining };
   });
   res.json(employees);
 });
@@ -1033,7 +1058,7 @@ app.post('/api/employees/:id/debts/:debtId/settle', auth, admin, (req,res) => {
   const payment = {id:uid('settlement'),method,amount,date:today(),userId:req.user.id,createdAt:new Date().toISOString()};
   if (method === 'salary') {
     if (!validMonth(month)) return res.status(400).json({error:'اختر شهر الراتب'});
-    if (payroll(data,employee,month).remaining < amount)
+    if (payroll(data,employee,month).payable < amount)
       return res.status(400).json({error:'المبلغ أكبر من المتبقي من الراتب، اختر مبلغًا أقل'});
     payment.month = month;
     data.employeeDeductions.push({id:uid('d'),employeeId:employee.id,month,amount,date:payment.date,
@@ -1141,12 +1166,13 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
     checkOutAt: attendance.checkOutAt || null
   } : null;
   const target = assignedCollectionStore(data,linked.employee);
-  const own = linked.employee.canCollect ? data.collections.filter(c => c.collectorId === req.user.id).reverse() : [];
+  const own = linked.employee.canCollect ? data.collections.filter(c => c.collectorId === req.user.id &&
+    (c.pendingHandover || String(c.date).startsWith(date.slice(0,7)))).reverse() : [];
   const collectionAccess = linked.employee.canCollect ? {
     store: target ? {id:target.id,name:target.name,shiftType:target.shiftType} : null,
     entries: collectionDetails(data,own.filter((c,i) => c.pendingHandover || i < 10))
   } : null;
-  res.json({ receiptTypes, collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
+  res.json({ deletions:deletionNotices(data,req.user.id), receiptTypes, collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });
 });
 
 app.post('/api/attendance/check-in', auth, workerOnly, (req, res) => {
@@ -1282,7 +1308,7 @@ app.post('/api/employees/:id/payroll-deliveries', auth, admin, (req, res) => {
   if (!['cash', 'transfer'].includes(paymentMethod)) return res.status(400).json({ error: 'اختر طريقة تسليم صحيحة' });
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'المبلغ يجب أن يكون رقماً أكبر من صفر' });
   if (!validMonth(month) || Math.round(amount*100)/100 !== amount) return res.status(400).json({error:'راجع الشهر والمبلغ'});
-  const {remaining} = payroll(data, employee, month);
+  const {payable:remaining} = payroll(data, employee, month);
   if (amount > remaining) return res.status(400).json({ error: `المبلغ أكبر من الراتب المتبقي (${remaining} ر.س)` });
   if (paymentMethod === 'cash') {
     const safeCash = getSafeCash(data);
