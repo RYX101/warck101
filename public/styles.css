@@ -486,3 +486,8 @@ html { overscroll-behavior-y: contain; }
 .notice-track .deleted-notice {touch-action:pan-y pinch-zoom;user-select:none;transition:transform .18s ease-out}
 .deleted-notice.dragging {transition:none}
 .deleted-notice .dismiss-notice {display:block;background:transparent;color:inherit;border:0;font:inherit;font-size:13px;padding:8px 0;cursor:pointer}
+.weekly-box{background:#f3f9f1;border:1px solid #cce3c6;border-radius:16px;padding:14px;margin:14px 0;color:#184824}
+.weekly-box>strong{display:block;font-size:24px;margin:6px 0;overflow-wrap:anywhere}
+.weekly-box>small{display:block;color:#526752}
+.weekly-box summary{cursor:pointer;padding:12px 0;font-weight:bold}
+.weekly-box>button{width:100%;margin-top:6px;white-space:normal}

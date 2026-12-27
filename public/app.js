@@ -38,7 +38,7 @@ function shiftLabel(shift) {
 }
 
 function applyPrivacy() {
-  const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal'), $('#receivedCashTotal'), $('#receivedNetworkTotal')];
+  const elements = [...$$('.weekly-box > strong'), $('#safeCash'), $('#dailyCashTotal'), $('#networkTotal'), $('#receivedCashTotal'), $('#receivedNetworkTotal')];
   elements.forEach((element) => {
     if (!element) return;
     if (privacyMode) {
@@ -414,6 +414,51 @@ function bindNoticeSwipe(card) {
   card.onlostpointercapture = e => { if (e.target === card && start) reset(); };
 }
 
+function collectionModeField(weekly = false) {
+  return `<label class="field full">طريقة استلام الكاش<select name="collectionMode">
+    <option value="daily">يومي</option>
+    <option value="weekly" ${weekly ? 'selected' : ''}>أسبوعي · صندوق للمحل</option>
+  </select></label>`;
+}
+
+function pendingCash(store) {
+  const rows = store.entries.filter(c => c.pendingHandover && c.cash > 0);
+  const cents = rows.reduce((sum,c) => sum + Math.round(c.cash * 100), 0);
+  return {rows, amount:supplyMoney(cents)};
+}
+
+function storeReceipts(store) {
+  if (!store.weeklyCash || me.role !== 'admin') return receiptRows(store.entries);
+  const {rows,amount} = pendingCash(store);
+  return `<section class="weekly-box">
+    <div>صندوق المحل · كاش بانتظار الاستلام</div>
+    <strong>${amount}</strong>
+    <small>رصيد جميع الأيام حتى الآن</small>
+    ${rows.length ? `<details><summary>تفاصيل التحصيلات (${rows.length})</summary>
+      ${receiptRows(rows)}</details>
+      <button type="button" class="primary full" data-transfer-box="${escapeHtml(store.id)}">استلام وترحيل للصندوق الأساسي</button>`
+    : '<small>لا يوجد كاش معلّق</small>'}
+  </section>${receiptRows(store.entries.filter(c => !c.pendingHandover || !c.cash))}`;
+}
+
+document.addEventListener('click',buttonGuard.wrap(async event => {
+  const button = event.target.closest('[data-transfer-box]');
+  if (!button) return;
+  const store = dashboardData.stores.find(s => s.id === button.dataset.transferBox);
+  if (!store?.weeklyCash) return;
+  const {rows,amount} = pendingCash(store);
+  if (!rows.length || !confirm(`هل استلمت ${amount} من ${store.name}؟ سيتم ترحيل كاش ${rows.length} تحصيلات للصندوق الأساسي.`)) return;
+  const entries = rows.map(({id,cash,date,updatedAt}) => ({id,cash,date,updatedAt}));
+  let message;
+  try {
+    await api('/api/stores/'+encodeURIComponent(store.id)+'/receive-cash',{method:'POST',body:JSON.stringify({entries})});
+    message = 'تم ترحيل ' + amount + ' للصندوق الأساسي';
+  } catch (error) { message = error.message; }
+  try { await loadDashboard(); }
+  catch { message += ' · حدّث الصفحة لمراجعة الرصيد'; }
+  toast(message);
+}));
+
 function receiptRows(entries = []) {
   return entries.map(c => {
     const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
@@ -629,7 +674,7 @@ async function loadDashboard(date = dashboardDate.value || previousDay(today)) {
         <div><span>الشبكة</span><strong>${payMoney(last.network)}</strong></div>
         <div><span>المصروفات</span><strong>${payMoney(last.expense)}</strong></div>
       </div>` : '<p class="muted">لا توجد تحصيلات لهذا الشهر</p>'}
-      ${receiptRows(store.entries)}
+      ${storeReceipts(store)}
       <div class="store-actions" style="margin-top:14px">
         <button class="primary" style="width:100%" onclick="openCollection('${store.id}')">تحصيل</button>
       </div>
@@ -661,7 +706,7 @@ function switchView(name) {
 
 async function loadStores(refresh = false) {
   if (refresh || !dashboardData) await loadDashboard();
-  $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="buttonGuard.wait(event, editStore('${store.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteStore('${store.id}','${escapeHtml(store.name)}'))">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
+  $('#storesTable').innerHTML = `<div class="panel table-wrap"><table class="table"><thead><tr><th>المحل</th><th>الرمز</th><th>نوع العمل</th><th>استلام الكاش</th><th>الكاش اليومي</th><th>الشبكة اليومية</th><th>المصروفات</th><th>الإجراءات</th></tr></thead><tbody>${dashboardData.stores.map((store) => `<tr><td><strong>${escapeHtml(store.name)}</strong></td><td>${escapeHtml(store.code)}</td><td>${escapeHtml(store.shiftType || 'شفت واحد')}</td><td>${store.weeklyCash ? 'أسبوعي' : 'يومي'}</td><td>${money(store.cash)}</td><td>${money(store.network)}</td><td>${money(store.expense)}</td><td><button class="secondary" onclick="buttonGuard.wait(event, editStore('${store.id}'))">تعديل</button> <button class="secondary" onclick="buttonGuard.wait(event, deleteStore('${store.id}','${escapeHtml(store.name)}'))">حذف</button></td></tr>`).join('')}</tbody></table></div>`;
   if (me.role === 'admin') await loadBalances();
   markViewFresh('stores');
 }
@@ -969,9 +1014,13 @@ window.openCollection = (storeId = '') => {
   const stores = worker ? [workerCollectionStore] : (dashboardData?.stores || []);
   const options = stores.map((store) => `<option value="${store.id}" ${store.id === storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
   const submissionId = globalThis.crypto?.randomUUID?.() || `collection-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${riyadhDate()}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">اسم العميل<input name="customerName" maxlength="100" placeholder="اختياري"></label>${receiptInput()}<label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px">${pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.'} الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">${pending ? 'إرسال التحصيل' : 'حفظ وترحيل الكاش'}</button></div></form>`);
+  openModal('تسجيل تحصيل', `<form id="collectionForm"><input type="hidden" name="submissionId" value="${submissionId}"><div class="form-grid"><label class="field">المحل<select id="collectionStoreId" name="storeId" ${worker ? "disabled" : ""} required>${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${riyadhDate()}" required></label><label class="field">الشفت<select id="collectionShift" name="shift" required></select></label><label class="field">الكاش<input name="cash" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الشبكة (فيزا)<input name="network" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" placeholder="أدخل المبلغ" required></label><label class="field">وصف الخرج<input name="expenseDescription" placeholder="مثال: مشتريات أو رواتب"></label><label class="field full">اسم العميل<input name="customerName" maxlength="100" placeholder="اختياري"></label>${receiptInput()}<label class="field full">ملاحظة<input name="note" placeholder="اختياري"></label></div><p class="muted" style="font-size:13px"><span id="cashDestination"></span> الشبكة والخرج لا يضافان لرصيد الصندوق.</p><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary" type="submit">حفظ التحصيل</button></div></form>`);
   const updateCollectionShifts = () => {
     const store = stores.find(item => item.id === $('#collectionStoreId').value);
+    $('#cashDestination').textContent = store?.weeklyCash
+      ? 'يبقى الكاش في صندوق المحل حتى يستلمه المدير.'
+      : pending ? 'يبقى الكاش معلّقًا حتى يؤكد المدير الاستلام.' : 'يُرحّل الكاش فقط إلى الصندوق تلقائياً.';
+    $('#collectionForm button[type="submit"]').textContent = pending ? 'إرسال التحصيل' : store?.weeklyCash ? 'حفظ في صندوق المحل' : 'حفظ وترحيل الكاش';
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
       ? '<option>الشفت الصباحي</option><option>الشفت المسائي</option>'
       : '<option value="مفتوح">مفتوح</option>';
@@ -1033,7 +1082,7 @@ window.closeModal = () => $('#modal').classList.add('hidden');
 window.editStore = async (id) => {
   try {
     const store = await api(`/api/stores/${id}`);
-    openModal('تعديل المحل', `<form id="editStoreForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" value="${escapeHtml(store.name)}" required></label><label class="field">رمز المحل<input name="code" value="${escapeHtml(store.code)}" required></label><label class="field full">نوع العمل<select name="shiftType"><option ${store.shiftType !== 'شفتين' ? 'selected' : ''}>شفت واحد</option><option ${store.shiftType === 'شفتين' ? 'selected' : ''}>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
+    openModal('تعديل المحل', `<form id="editStoreForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" value="${escapeHtml(store.name)}" required></label><label class="field">رمز المحل<input name="code" value="${escapeHtml(store.code)}" required></label><label class="field full">نوع العمل<select name="shiftType"><option ${store.shiftType !== 'شفتين' ? 'selected' : ''}>شفت واحد</option><option ${store.shiftType === 'شفتين' ? 'selected' : ''}>شفتين</option></select></label>${collectionModeField(store.weeklyCash)}</div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     $('#editStoreForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.target)); body.active = true; body.collectors = store.collectors || []; try { await api(`/api/stores/${id}`, { method:'PUT', body:JSON.stringify(body) }); closeModal(); await loadDashboard(); await loadStores(); toast('تم تعديل المحل'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
 };
@@ -1221,7 +1270,7 @@ window.editEmployeeLogin = async (employeeId) => {
   } catch (error) { toast(error.message); }
 };
 
-$('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
+$('#openStore').onclick = () => openModal('إضافة محل جديد', `<form id="storeForm"><div class="form-grid"><label class="field">اسم المحل<input name="name" required></label><label class="field">رمز المحل<input name="code" placeholder="S-003"></label><label class="field full">نوع العمل<select name="shiftType" required><option>شفت واحد</option><option>شفتين</option></select></label>${collectionModeField()}</div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ المحل</button></div></form>`);
 $('#openStoreQuick').onclick = () => $('#openStore').click();
 
 $('#openWithdrawal').onclick = window.createWithdrawalDestination;

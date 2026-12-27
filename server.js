@@ -341,7 +341,7 @@ app.post('/api/stores', auth, admin, (req, res) => {
   const name = String(req.body.name || '').trim();
   if (!name) return res.status(400).json({ error: 'اسم المحل مطلوب' });
   const shiftType = req.body.shiftType === 'شفتين' ? 'شفتين' : 'شفت واحد';
-  const store = { id: uid('s'), name, code: String(req.body.code || `S-${data.stores.length + 1}`).trim(), shiftType, active: true, collectors: [] };
+  const store = { id: uid('s'), name, code: String(req.body.code || `S-${data.stores.length + 1}`).trim(), shiftType, weeklyCash: req.body.collectionMode === 'weekly', active: true, collectors: [] };
   data.stores.push(store); writeData(data); res.status(201).json(store);
 });
 
@@ -377,6 +377,38 @@ app.put('/api/employees/:id/collection-access', auth, admin, (req,res) => {
   res.json({enabled:employee.canCollect});
 });
 
+function receiveCash(data,row,manager,batchId,receivedAt = new Date().toISOString(),receivedDate = today()) {
+  row.pendingHandover = false;
+  row.receivedAt = receivedAt;
+  row.receivedBy = manager.id;
+  if (row.cash > 0) data.safeTransactions.push({
+    id:uid('t'), type:'transfer', amount:row.cash, storeId:row.storeId, date:receivedDate,
+    note:batchId ? 'استلام صندوق المحل · ' + row.date : 'استلام تحصيل من ' + row.collectorUsername, batchId, recipient:'', userId:manager.id,
+    collectionId:row.id, automatic:true, createdAt:row.receivedAt
+  });
+}
+
+// Compare the full set shown to the manager before committing any transfer.
+app.post('/api/stores/:id/receive-cash', auth, admin, async (req,res) => {
+  const data = readData();
+  const manager = currentManager(data,req);
+  if (!manager) return res.sendStatus(403);
+  const store = data.stores.find(s => s.active && s.id === req.params.id);
+  const rows = data.collections.filter(c => c.storeId === store?.id && c.pendingHandover && c.cash > 0);
+  const expected = req.body?.entries;
+  const snapshot = new Map(Array.isArray(expected) ? expected.map(c => [c?.id,c]) : []);
+  const linked = new Set(data.safeTransactions.map(t => t.collectionId));
+  if (!store?.weeklyCash || !rows.length || rows.length !== snapshot.size ||
+      rows.some(c => c.receivedAt || linked.has(c.id) || snapshot.get(c.id)?.cash !== c.cash ||
+        snapshot.get(c.id)?.date !== c.date || snapshot.get(c.id)?.updatedAt !== c.updatedAt)) {
+    return res.status(409).json({error:'تغيّر رصيد المحل، راجع التحصيلات قبل الترحيل'});
+  }
+  const batchId = uid('batch'), receivedAt = new Date().toISOString(), receivedDate = today();
+  for (const row of rows) receiveCash(data,row,manager,batchId,receivedAt,receivedDate);
+  if (!await writeData(data)) return res.status(503).json({error:'تعذر تأكيد الحفظ، راجع الصندوق قبل إعادة المحاولة'});
+  res.json({ok:true,batchId});
+});
+
 app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
   const data = readData();
   const manager = currentManager(data,req);
@@ -387,14 +419,7 @@ app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
   if (!row.pendingHandover || row.cash !== req.body.cash || row.storeId !== req.body.storeId ||
       data.safeTransactions.some(t => t.collectionId === row.id))
     return res.status(409).json({error:'تغيّر التحصيل، حدّث الصفحة وتحقق منه'});
-  row.pendingHandover = false;
-  row.receivedAt = new Date().toISOString();
-  row.receivedBy = manager.id;
-  if (row.cash > 0) data.safeTransactions.push({
-    id:uid('t'), type:'transfer', amount:row.cash, storeId:row.storeId, date:today(),
-    note:'استلام تحصيل من ' + row.collectorUsername, recipient:'', userId:manager.id,
-    collectionId:row.id, automatic:true, createdAt:row.receivedAt
-  });
+  receiveCash(data,row,manager);
   writeData(data);
   res.json(row);
 });
@@ -476,7 +501,7 @@ app.post('/api/collections', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
   const recordDate = date || today();
-  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: submittedShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: submittedShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin' || !!store.weeklyCash, createdAt: new Date().toISOString() };
   record.customerName = String(req.body.customerName || '').trim().slice(0,100);
   let file;
   try { file = attachment(req.body.receipt,wa); }
@@ -633,6 +658,7 @@ app.put('/api/stores/:id', auth, admin, (req, res) => {
   const store = data.stores.find(s => s.id === req.params.id);
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
   const { name, code, active, collectors, shiftType } = req.body;
+  if (req.body.collectionMode !== undefined) store.weeklyCash = req.body.collectionMode === 'weekly';
   store.name = String(name).trim();
   store.code = String(code).trim();
   store.shiftType = shiftType === 'شفتين' ? 'شفتين' : 'شفت واحد';
@@ -1185,7 +1211,7 @@ app.get('/api/attendance/me', auth, workerOnly, (req, res) => {
   const own = linked.employee.canCollect ? data.collections.filter(c => c.collectorId === req.user.id &&
     (c.pendingHandover || String(c.date).startsWith(date.slice(0,7)))).reverse() : [];
   const collectionAccess = linked.employee.canCollect ? {
-    store: target ? {id:target.id,name:target.name,shiftType:target.shiftType} : null,
+    store: target ? {id:target.id,name:target.name,shiftType:target.shiftType,weeklyCash:!!target.weeklyCash} : null,
     entries: collectionDetails(data,own.filter((c,i) => c.pendingHandover || i < 10))
   } : null;
   res.json({ deletions:deletionNotices(data,req.user.id), receiptTypes, collectionAccess, documents: documentStatus(data, linked.employee, date), employee: { id: linked.employee.id, name: linked.employee.name, photo: linked.employee.photo || '', shiftStart: linked.employee.shiftStart || '', shiftEnd: linked.employee.shiftEnd || '' }, stores, attendance: summary });

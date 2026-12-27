@@ -121,4 +121,26 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   const history=await call('/api/safe/transactions?month='+row.date.slice(0,7));
   assert.ok(history.some(t=>t.collectionId===row.id));
   assert.equal(result.stores.find(s=>s.id===store.id).entries.find(c=>c.id===row.id).inSafe,true);
+
+  // Weekly stores accumulate across days, even when the manager records cash.
+  await call('/api/stores/'+store.id,{...store,collectionMode:'weekly'},'PUT');
+  await call(access,{enabled:true},'PUT');
+  cookie=workerCookie;
+  const old=await call('/api/collections',{...draft,date:'2026-11-30',cash:100.25,submissionId:'week1'},'POST',201);
+  const batch='/api/stores/'+store.id+'/receive-cash';
+  await call(batch,{entries:[old]},'POST',403);
+  cookie=adminCookie;
+  const recent=await call('/api/collections',{...draft,date:'2026-12-01',cash:50.5,submissionId:'week2'},'POST',201);
+  assert.equal(recent.automaticCashTransfer,0);
+  const box=await call('/api/dashboard?date=2099-01-01');
+  const weeklyEntries=box.stores.find(s=>s.id===store.id).entries;
+  assert.equal(weeklyEntries.length,2);
+  assert.equal(box.safeCash,result.safeCash);
+  await call(batch,{entries:[old]},'POST',409);
+  assert.equal((await dashboard()).safeCash,result.safeCash);
+  await call(batch,{entries:weeklyEntries});
+  await call(batch,{entries:weeklyEntries},'POST',409);
+  const after=await dashboard();
+  assert.equal(after.safeCash,result.safeCash+150.75);
+  assert.ok(!after.stores.find(s=>s.id===store.id).entries.some(c=>c.pendingHandover));
 });
