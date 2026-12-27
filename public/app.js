@@ -336,7 +336,8 @@ async function showCollectionNotice(id) {
       <p>${escapeHtml(c.date)} · ${escapeHtml(shiftLabel(c.shift))}</p>
       <p>وقت التسجيل ${escapeHtml(new Date(c.createdAt).toLocaleString('ar-SA-u-ca-gregory',{timeZone:'Asia/Riyadh'}))}</p>
       <p>الإجمالي ${payMoney(Number(c.cash)+Number(c.network))} · الخرج ${payMoney(c.expense)}</p>
-      ${receiptRows([c])}`);
+      ${receiptRows([c])}
+      ${noticeStatus(c)}`);
   } catch(error) { toast(error.message); }
 }
 
@@ -421,7 +422,6 @@ function receiptRows(entries = []) {
       <div><small>${escapeHtml(details)}</small>
         <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
         <strong class="receipt-state ${c.pendingHandover ? 'waiting' : c.inSafe ? 'paid' : ''}">${status}</strong>
-        ${noticeStatus(c)}
       </div>
       ${c.pendingHandover && me.role === 'admin' ? `<div class="receipt-actions"><button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>
         <button type="button" class="danger-button" data-delete-pending="${escapeHtml(c.id)}" data-updated="${escapeHtml(c.updatedAt || '')}" data-network="${Number(c.network)}">حذف</button></div>` : ''}
