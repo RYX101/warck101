@@ -481,3 +481,8 @@ html { overscroll-behavior-y: contain; }
 .received-summary b { overflow-wrap:anywhere }
 #dashboardView .stat-card:has(.received-summary)::before { height:96px }
 #dashboardView .stat-card:nth-child(3) .received-summary {color:#154b2d}
+
+.notice-track {overflow:hidden}
+.notice-track .deleted-notice {touch-action:pan-y pinch-zoom;user-select:none;transition:transform .18s ease-out}
+.deleted-notice.dragging {transition:none}
+.deleted-notice .dismiss-notice {display:block;background:transparent;color:inherit;border:0;font:inherit;font-size:13px;padding:8px 0;cursor:pointer}

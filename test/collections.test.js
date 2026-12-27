@@ -67,6 +67,12 @@ test('worker cash enters the safe only once after manager receipt',async t=>{
   assert.equal(notices.length,1);
   assert.equal(notices[0].id,duplicate.id);
   assert.equal(notices[0].cash,draft.cash);
+  const dismissPath = '/api/collection-notices/'+duplicate.id;
+  cookie=adminCookie;
+  await call(dismissPath,{},'DELETE',404);
+  cookie=workerCookie;
+  await call(dismissPath,{},'DELETE');
+  assert.deepEqual((await call('/api/attendance/me')).deletions,[]);
   await call('/api/collections',copy,'POST',409);
   cookie=adminCookie;
   const nextMonth=await call('/api/dashboard?date=2099-01-01');

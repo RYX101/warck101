@@ -270,10 +270,21 @@ app.get('/api/me', auth, (req, res) => res.json(req.user));
 
 function deletionNotices(data,userId) {
   const month=today().slice(0,7);
-  return (data.collectionDeletions || []).filter(c=>c.collectorId===userId &&
+  return (data.collectionDeletions || []).filter(c=>c.collectorId===userId && !c.dismissedAt &&
     new Date(c.deletedAt).toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'}).startsWith(month)).slice(-10).reverse()
     .map(({id,storeName,date,shift,cash,network,deletedAt})=>({id,storeName,date,shift,cash,network,deletedAt}));
 }
+
+app.delete('/api/collection-notices/:id', auth, async (req,res) => {
+  const data = readData();
+  const notice = data.collectionDeletions?.find(c => c.id === req.params.id && c.collectorId === req.user.id);
+  if (!notice) return res.status(404).json({error:'الإشعار غير موجود'});
+  if (!notice.dismissedAt) {
+    notice.dismissedAt = new Date().toISOString();
+    await writeData(data);
+  }
+  res.json({ok:true});
+});
 
 app.get('/api/dashboard', auth, (req, res) => {
   if (req.user.role === 'worker') return res.status(403).json({ error: 'غير مصرح' });

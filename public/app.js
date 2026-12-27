@@ -354,12 +354,63 @@ document.addEventListener('click',buttonGuard.wrap(async event=>{
 }));
 
 function showDeletionNotices(container, rows = []) {
-  $(container).innerHTML = rows.map(c=>`<div class="deleted-notice">
+  $(container).innerHTML = rows.map(c=>`<div class="notice-track"><div class="deleted-notice" data-notice="${escapeHtml(c.id)}">
     <strong>تم حذف التحصيل من قِبل المدير</strong>
     <div>${escapeHtml(c.storeName)} · ${escapeHtml(c.date)} · ${escapeHtml(shiftLabel(c.shift))}</div>
     <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
     <small>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></small>
-  </div>`).join('');
+    <button type="button" class="dismiss-notice">اسحب لليمين أو اضغط لحذف الإشعار →</button>
+  </div></div>`).join('');
+  $(container).querySelectorAll('.deleted-notice').forEach(bindNoticeSwipe);
+}
+
+function bindNoticeSwipe(card) {
+  let start, busy = false;
+  const limit = Math.min(100, card.offsetWidth * 0.32) || 90;
+  function reset() {
+    start = null;
+    card.style.transform = '';
+    card.classList.remove('dragging');
+  }
+  async function dismiss() {
+    if (busy) return;
+    busy = true;
+    reset();
+    card.style.transform = 'translateX(100%)';
+    try {
+      await api('/api/collection-notices/' + encodeURIComponent(card.dataset.notice), {method:'DELETE'});
+      card.parentElement?.remove();
+      toast('تم حذف الإشعار');
+    } catch (error) {
+      busy = false;
+      reset();
+      toast(error.message);
+    }
+  }
+  const button = card.querySelector('button');
+  button.onclick = dismiss;
+  card.onpointerdown = e => {
+    if (busy || !e.isPrimary || e.button !== 0) return;
+    start = e;
+  };
+  card.onpointermove = e => {
+    if (!start || e.pointerId !== start.pointerId) return;
+    const dx = e.clientX - start.clientX;
+    const dy = Math.abs(e.clientY - start.clientY);
+    if (Math.max(Math.abs(dx), dy) < 8) return;
+    if (dx < dy * 1.3) return reset();
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('dragging');
+    card.style.transform = `translateX(${Math.min(dx, card.offsetWidth)}px)`;
+  };
+  card.onpointerup = e => {
+    if (!start || e.pointerId !== start.pointerId) return;
+    const dx = e.clientX - start.clientX;
+    if (dx >= limit && dx > Math.abs(e.clientY - start.clientY) * 1.3) dismiss();
+    else reset();
+  };
+  card.onpointercancel = reset;
+  card.onlostpointercapture = e => { if (e.target === card && start) reset(); };
 }
 
 function receiptRows(entries = []) {
