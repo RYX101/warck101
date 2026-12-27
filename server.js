@@ -1,5 +1,5 @@
 import { settings, attachment, sendNotice, webhook } from './whatsapp.js';
-import { reportShifts, oppositeCollectionShift, swapCollectionShifts } from './collection-shifts.js';
+import { reportShifts, submittedShift, swapCollectionShifts } from './collection-shifts.js';
 import { createHash } from 'node:crypto';
 import { workerDebts, alerts, documents, validExpiry, documentNames, payroll, validMonth } from './employee-records.js';
 import { registerSupply, registerOrders } from './supply.js';
@@ -453,7 +453,7 @@ app.post('/api/collections', auth, (req, res) => {
   if (!store) return res.status(404).json({ error: 'المحل غير موجود' });
   store.shiftType = store.shiftType || 'شفت واحد';
   const allowedShifts = store.shiftType === 'شفتين'
-    ? ['الشفت الأول', 'الشفت الثاني']
+    ? ['الشفت الأول', 'الشفت الثاني', 'الشفت الصباحي', 'الشفت المسائي']
     : ['مفتوح', 'الشفت الأول'];
   if (!allowedShifts.includes(String(shift))) {
     return res.status(400).json({ error: 'الشفت غير متاح لهذا المحل' });
@@ -465,7 +465,7 @@ app.post('/api/collections', auth, (req, res) => {
     return res.status(400).json({ error: 'القيم لا يمكن أن تكون سالبة أو غير صحيحة' });
   }
   const recordDate = date || today();
-  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: oppositeCollectionShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
+  const record = { id: uid('c'), storeId, date: recordDate, cash: cashAmount, network: networkAmount, expense: expenseAmount, expenseDescription: String(expenseDescription).trim(), note: String(note).trim(), shift: submittedShift(shift), submissionId: String(submissionId || ''), collectorId: req.user.id, collectorName: actor.name, collectorUsername: actor.username, pendingHandover: actor.role !== 'admin', createdAt: new Date().toISOString() };
   record.customerName = String(req.body.customerName || '').trim().slice(0,100);
   let file;
   try { file = attachment(req.body.receipt,wa); }

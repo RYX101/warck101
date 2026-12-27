@@ -40,7 +40,7 @@ export function message(row, store, config, media) {
   const values = [
     clean(row.collectorName)+' ('+clean(row.collectorUsername)+')', clean(store), clean(row.customerName),
     amount(Number(row.cash)+Number(row.network)), 'كاش '+amount(row.cash)+'، شبكة '+amount(row.network),
-    amount(row.expense), clean(row.shift), row.date, row.id, time,
+    amount(row.expense), clean(row.shift === 'الشفت الأول' ? 'الشفت الصباحي' : row.shift === 'الشفت الثاني' ? 'الشفت المسائي' : row.shift), row.date, row.id, time,
     config.origin+'/?collection='+encodeURIComponent(row.id)
   ];
   const components = [{type:'body',parameters:values.map(text=>({type:'text',text}))}];

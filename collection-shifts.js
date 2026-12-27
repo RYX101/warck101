@@ -37,3 +37,10 @@ export function reportShifts(store, date, rows) {
   }
   return {firstShift, secondShift, correction};
 }
+
+// Only legacy clients submit numbered choices that require inversion.
+export function submittedShift(shift) {
+  if (shift === 'الشفت الصباحي') return 'الشفت الأول';
+  if (shift === 'الشفت المسائي') return 'الشفت الثاني';
+  return oppositeCollectionShift(shift);
+}

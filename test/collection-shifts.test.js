@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reportShifts, swapCollectionShifts } from '../collection-shifts.js';
+import { submittedShift, reportShifts, swapCollectionShifts } from '../collection-shifts.js';
 
 test('swap both shift labels across stores once, preserving receipts and new entries', () => {
   const data = {
@@ -42,4 +42,11 @@ test('Aziziyah correction applies only to the specified first shift and original
   assert.equal(reportShifts({name:'المعابدة'},day,rows).firstShift.cash,785);
   assert.equal(reportShifts(store,'2026-12-26',rows).firstShift.network,352);
   assert.equal(reportShifts(store,day,[rows[0],rows[2]]).correction,undefined);
+});
+
+test('named shifts keep morning and evening report columns', () => {
+  const rows = ['الشفت الصباحي','الشفت المسائي'].map((name,i) => ({shift:submittedShift(name),cash:i+1}));
+  const report = reportShifts({name:'test'},'2026-12-27',rows);
+  assert.equal(report.firstShift.cash,1);
+  assert.equal(report.secondShift.cash,2);
 });

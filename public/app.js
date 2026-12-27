@@ -31,6 +31,12 @@ function refreshViewIfNeeded(name, loader) {
   return request;
 }
 
+function shiftLabel(shift) {
+  if (shift === 'الشفت الأول') return 'الشفت الصباحي';
+  if (shift === 'الشفت الثاني') return 'الشفت المسائي';
+  return shift;
+}
+
 function applyPrivacy() {
   const elements = [$('#safeCash'), $('#dailyCashTotal'), $('#networkTotal'), $('#receivedCashTotal'), $('#receivedNetworkTotal')];
   elements.forEach((element) => {
@@ -294,7 +300,7 @@ function captureWorkerAttendancePhoto() {
 
 let workerCollectionStore;
 function correctionNote(c) {
-  return c ? `<small class="muted">تسوية تقرير الشفت الأول · الكاش <bdi>${money(c.cashDelta)}</bdi> · الشبكة <bdi>${money(c.networkDelta)}</bdi></small>` : '';
+  return c ? `<small class="muted">تسوية تقرير الشفت الصباحي · الكاش <bdi>${money(c.cashDelta)}</bdi> · الشبكة <bdi>${money(c.networkDelta)}</bdi></small>` : '';
 }
 
 let workerReceiptTypes = [];
@@ -327,7 +333,7 @@ async function showCollectionNotice(id) {
     openModal('تفاصيل التحصيل',`<p>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></p>
       <p>المحصّل ${escapeHtml(c.collectorName)} · ${escapeHtml(c.collectorUsername)}</p>
       <p>المحل ${escapeHtml(c.storeName)} · العميل ${escapeHtml(c.customerName || 'غير محدد')}</p>
-      <p>${escapeHtml(c.date)} · ${escapeHtml(c.shift)}</p>
+      <p>${escapeHtml(c.date)} · ${escapeHtml(shiftLabel(c.shift))}</p>
       <p>وقت التسجيل ${escapeHtml(new Date(c.createdAt).toLocaleString('ar-SA-u-ca-gregory',{timeZone:'Asia/Riyadh'}))}</p>
       <p>الإجمالي ${payMoney(Number(c.cash)+Number(c.network))} · الخرج ${payMoney(c.expense)}</p>
       ${receiptRows([c])}`);
@@ -350,7 +356,7 @@ document.addEventListener('click',buttonGuard.wrap(async event=>{
 function showDeletionNotices(container, rows = []) {
   $(container).innerHTML = rows.map(c=>`<div class="deleted-notice">
     <strong>تم حذف التحصيل من قِبل المدير</strong>
-    <div>${escapeHtml(c.storeName)} · ${escapeHtml(c.date)} · ${escapeHtml(c.shift)}</div>
+    <div>${escapeHtml(c.storeName)} · ${escapeHtml(c.date)} · ${escapeHtml(shiftLabel(c.shift))}</div>
     <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
     <small>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></small>
   </div>`).join('');
@@ -359,7 +365,7 @@ function showDeletionNotices(container, rows = []) {
 function receiptRows(entries = []) {
   return entries.map(c => {
     const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
-    const details = [c.storeName,c.date,c.shift,c.collectorUsername || 'غير معروف'].filter(Boolean).join(' · ');
+    const details = [c.storeName,c.date,shiftLabel(c.shift),c.collectorUsername || 'غير معروف'].filter(Boolean).join(' · ');
     return `<div class="receipt-row">
       <div><small>${escapeHtml(details)}</small>
         <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
@@ -566,7 +572,7 @@ async function loadDashboard(date = dashboardDate.value || previousDay(today)) {
       <div class="store-head">
         <div class="store-name"><div class="store-logo">${escapeHtml(store.name.slice(0, 1))}</div><div><strong>${escapeHtml(store.name)}</strong><p>${escapeHtml(store.code)}</p></div></div>
       </div>
-      ${last ? `<p class="muted">آخر تحصيل · <bdi>${escapeHtml(last.date)}</bdi>${last.shift && last.shift !== 'مفتوح' ? ' · ' + escapeHtml(last.shift) : ''}</p>
+      ${last ? `<p class="muted">آخر تحصيل · <bdi>${escapeHtml(last.date)}</bdi>${last.shift && last.shift !== 'مفتوح' ? ' · ' + escapeHtml(shiftLabel(last.shift)) : ''}</p>
       <div class="store-values">
         <div><span>الكاش</span><strong>${payMoney(last.cash)}</strong></div>
         <div><span>الشبكة</span><strong>${payMoney(last.network)}</strong></div>
@@ -677,12 +683,12 @@ async function loadReport() {
       ...row.expenses.map(item => item.note || item.category)
     ].filter(Boolean).join('، ') || '—';
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="buttonGuard.wait(event, resetStoreDay('${row.store.id}', '${date}'))">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>${correctionNote(row.correction)}${receiptRows(row.collections)}<div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${row.store.id}'))">التعديل</button>${resetButton}</div></div>`;
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(row.store.name)}</strong><strong>${escapeHtml(date)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش الصباحي</th><th>شبكة الصباحي</th><th>كاش المسائي</th><th>شبكة المسائي</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody><tr><td>${escapeHtml(date)}</td><td>${escapeHtml(new Intl.DateTimeFormat('ar-SA', { weekday:'long', timeZone:'Asia/Riyadh' }).format(new Date(`${date}T12:00:00`)))}</td><td>${money(firstShift.cash || 0)}</td><td>${money(firstShift.network || 0)}</td><td>${money(secondShift.cash || 0)}</td><td>${money(secondShift.network || 0)}</td><td>${money(expense)}</td><td>${escapeHtml(expenseDescription)}</td></tr></tbody></table></div>${correctionNote(row.correction)}${receiptRows(row.collections)}<div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${row.store.id}'))">التعديل</button>${resetButton}</div></div>`;
   }).join('');
   const sections = data.report.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}${correctionNote(row.correction)}</td></tr>`).join('');
     const resetButton = me?.role === 'admin' ? ` <button class="secondary" onclick="chooseStoreDayToReset('${section.store.id}', '${month}')">تصفير اليوم</button>` : '';
-    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><details><summary>تفاصيل التحصيل والتسليم</summary>${receiptRows(data.collections.filter(c => c.storeId === section.store.id))}</details><div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${section.store.id}', '${month}'))">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
+    return `<div class="panel report-store-panel" style="margin-bottom:16px"><div class="report-store-heading"><strong>${escapeHtml(section.store.name)}</strong></div><div class="table-wrap report-table-scroll"><table class="table"><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش الصباحي</th><th>شبكة الصباحي</th><th>كاش المسائي</th><th>شبكة المسائي</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></div><details><summary>تفاصيل التحصيل والتسليم</summary>${receiptRows(data.collections.filter(c => c.storeId === section.store.id))}</details><div class="report-table-actions"><button class="secondary" onclick="buttonGuard.wait(event, chooseCollectionToEdit('${section.store.id}', '${month}'))">التعديل</button>${resetButton}<button class="secondary" onclick="downloadMonthlyPdf('${section.store.id}')">تنزيل جدول المحل PDF</button></div></div>`;
   }).join('');
   window.monthlyPdfData = { month, report: data.report, collections: data.collections || [] };
   $('#reportContent').innerHTML = `<div class="toolbar" style="margin-top:0"><div><h3>التقرير اليومي</h3></div></div>${dailySections || '<div class="panel empty">لا توجد تحصيلات في هذا اليوم</div>'}<div class="toolbar"><div><h3>الملخص الشهري</h3><p class="muted">تفصيل الشفتات خلال الشهر المحدد</p></div><button class="primary" onclick="downloadMonthlyPdf()">تنزيل الجداول كاملة PDF</button></div>${sections}`;
@@ -696,13 +702,13 @@ window.downloadMonthlyPdf = (storeId = '') => {
   if (!sections.length) { toast('لا توجد جداول للتنزيل'); return; }
   const summaryTables = sections.map(section => {
     const rows = section.rows.map(row => `<tr><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.day)}</td><td>${money(row.cash1)}</td><td>${money(row.network1)}</td><td>${money(row.cash2)}</td><td>${money(row.network2)}</td><td>${money(row.expense)}</td><td>${escapeHtml(row.expenseDescription)}${correctionNote(row.correction)}</td></tr>`).join('');
-    return `<section><h2>${escapeHtml(section.store.name)} — الملخص الشهري</h2><table><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش 1</th><th>شبكة 1</th><th>كاش 2</th><th>شبكة 2</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows || '<tr><td colspan="8">لا توجد سجلات</td></tr>'}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></section>`;
+    return `<section><h2>${escapeHtml(section.store.name)} — الملخص الشهري</h2><table><thead><tr><th>التاريخ</th><th>اليوم</th><th>كاش الصباحي</th><th>شبكة الصباحي</th><th>كاش المسائي</th><th>شبكة المسائي</th><th>الخرج</th><th>وصف الخرج</th></tr></thead><tbody>${rows || '<tr><td colspan="8">لا توجد سجلات</td></tr>'}</tbody><tfoot><tr><th colspan="2">الإجمالي</th><th>${money(section.totals.cash1)}</th><th>${money(section.totals.network1)}</th><th>${money(section.totals.cash2)}</th><th>${money(section.totals.network2)}</th><th>${money(section.totals.expense)}</th><th>—</th></tr></tfoot></table></section>`;
   }).join('');
   const collectionRows = reportData.collections
     .filter(collection => !storeId || collection.storeId === storeId)
     .map(collection => {
       const storeName = sections.find(section => section.store.id === collection.storeId)?.store.name || '—';
-      return `<tr><td>${escapeHtml(storeName)}</td><td>${escapeHtml(collection.collectorUsername || "—")}</td><td>${collection.pendingHandover ? "بانتظار التسليم" : collection.inSafe ? "أُضيف للصندوق" : "—"}</td><td>${escapeHtml(collection.date)}</td><td>${escapeHtml(collection.shift || 'مفتوح')}</td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td></tr>`;
+      return `<tr><td>${escapeHtml(storeName)}</td><td>${escapeHtml(collection.collectorUsername || "—")}</td><td>${collection.pendingHandover ? "بانتظار التسليم" : collection.inSafe ? "أُضيف للصندوق" : "—"}</td><td>${escapeHtml(collection.date)}</td><td>${escapeHtml(shiftLabel(collection.shift || 'مفتوح'))}</td><td>${money(collection.cash)}</td><td>${money(collection.network)}</td><td>${money(collection.expense)}</td><td>${escapeHtml(collection.expenseDescription || '—')}</td></tr>`;
     }).join('');
   const detailsTable = `<section><h2>${storeId ? 'سجلات التحصيل' : 'سجلات التحصيل لكل المحلات'}</h2><table><thead><tr><th>المحل</th><th>المستخدم</th><th>التسليم</th><th>التاريخ</th><th>الشفت</th><th>الكاش</th><th>الشبكة</th><th>الخرج</th><th>الوصف</th></tr></thead><tbody>${collectionRows || '<tr><td colspan="9">لا توجد سجلات تحصيل</td></tr>'}</tbody></table></section>`;
   const title = `التقرير الشهري ${reportData.month}${storeId ? ` - ${sections[0].store.name}` : ''}`;
@@ -916,7 +922,7 @@ window.openCollection = (storeId = '') => {
   const updateCollectionShifts = () => {
     const store = stores.find(item => item.id === $('#collectionStoreId').value);
     $('#collectionShift').innerHTML = store?.shiftType === 'شفتين'
-      ? '<option value="الشفت الأول">الشفت الأول</option><option value="الشفت الثاني">الشفت الثاني</option>'
+      ? '<option>الشفت الصباحي</option><option>الشفت المسائي</option>'
       : '<option value="مفتوح">مفتوح</option>';
   };
   $('#collectionStoreId').onchange = updateCollectionShifts;
@@ -1066,7 +1072,7 @@ window.chooseCollectionToEdit = async (storeId, month = '') => {
         const shift = collection.shift || 'مفتوح';
         indexes[shift] = (indexes[shift] || 0) + 1;
         const duplicateLabel = counts[shift] > 1 ? ` (${indexes[shift]})` : '';
-        return `<option value="${collection.id}">${escapeHtml(shift + duplicateLabel + ' · ' + (collection.collectorUsername || '—'))}</option>`;
+        return `<option value="${collection.id}">${escapeHtml(shiftLabel(shift) + duplicateLabel + ' · ' + (collection.collectorUsername || '—'))}</option>`;
       }).join('');
     };
     const dateOptions = dates.map(date => `<option value="${escapeHtml(date)}">${escapeHtml(date)}</option>`).join('');
@@ -1117,7 +1123,7 @@ window.editCollection = async (id) => {
     const collection = await api(`/api/collections/${id}`);
     const options = (dashboardData?.stores || []).map(store => `<option value="${store.id}" ${store.id === collection.storeId ? 'selected' : ''}>${escapeHtml(store.name)}</option>`).join('');
     const shifts = ['الشفت الأول','الشفت الثاني','مفتوح'];
-    const shiftOptions = shifts.map(shift => `<option ${collection.shift === shift ? 'selected' : ''}>${shift}</option>`).join('');
+    const shiftOptions = shifts.map(shift => `<option value="${shift}" ${collection.shift === shift ? 'selected' : ''}>${shiftLabel(shift)}</option>`).join('');
     openModal('تعديل التحصيل', `<form id="editCollectionForm"><div class="form-grid"><label class="field">المحل<select name="storeId">${options}</select></label><label class="field">التاريخ<input name="date" type="date" value="${collection.date}" required></label><label class="field">الشفت<select name="shift" required>${shiftOptions}</select></label><label class="field">الكاش إلى الصندوق<input name="cash" type="number" min="0" step="0.01" value="${collection.cash}" required></label><label class="field">الشبكة<input name="network" type="number" min="0" step="0.01" value="${collection.network}" required></label><label class="field">الخرج<input name="expense" type="number" min="0" step="0.01" value="${collection.expense || 0}" required></label><label class="field">وصف الخرج<input name="expenseDescription" value="${escapeHtml(collection.expenseDescription || '')}"></label><label class="field full">ملاحظة<input name="note" value="${escapeHtml(collection.note || '')}"></label></div><div class="form-actions"><button type="button" class="secondary" onclick="closeModal()">إلغاء</button><button class="primary">حفظ التعديل</button></div></form>`);
     $('#editCollectionForm').onsubmit = buttonGuard.wrap(async (event) => { event.preventDefault(); try { await api(`/api/collections/${id}`, { method:'PUT', body:JSON.stringify(Object.fromEntries(new FormData(event.target))) }); closeModal(); await loadDashboard(); await loadReport(); toast('تم تعديل التحصيل'); } catch(error){toast(error.message)} });
   } catch(error){toast(error.message)}
