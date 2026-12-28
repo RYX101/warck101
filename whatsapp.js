@@ -1,19 +1,26 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
 import express from 'express';
 
-export function settings(env = process.env) {
-  const phone = env.WHATSAPP_PHONE_NUMBER_ID;
-  const to = (env.WHATSAPP_DEFAULT_RECIPIENT || '').replace(/^\+/, '');
+export function settings(env = process.env, issues = []) {
+  const phone = env.WHATSAPP_PHONE_NUMBER_ID?.trim();
+  const to = (env.WHATSAPP_DEFAULT_RECIPIENT || '').trim().replace(/^\+/, '');
   const second = (env.WHATSAPP_SECOND_RECIPIENT || '').trim().replace(/^\+/, '');
   const recipients = {whatsapp:to};
   if (second !== to && /^[1-9]\d{6,14}$/.test(second)) recipients.whatsappSecond = second;
   const token = env.WHATSAPP_ACCESS_TOKEN?.trim();
-  const version = env.WHATSAPP_GRAPH_VERSION;
-  const template = env.WHATSAPP_TEMPLATE;
-  const origin = env.WHATSAPP_SITE_URL || 'https://wark-collections.onrender.com';
-  if (!token || !/^\d+$/.test(phone || '') || !/^[1-9]\d{6,14}$/.test(to) ||
-      !/^v\d+\.\d+$/.test(version || '') || !/^[a-z0-9_]+$/.test(template || '') ||
-      !/^https:\/\/[a-z0-9.-]+$/i.test(origin)) return null;
+  const version = env.WHATSAPP_GRAPH_VERSION?.trim();
+  const template = env.WHATSAPP_TEMPLATE?.trim();
+  const origin = env.WHATSAPP_SITE_URL?.trim().replace(/\/$/, '') || 'https://wark-collections.onrender.com';
+  function check(key,value,pattern) {
+    if (!value || !pattern.test(value)) issues.push({key,missing:!value});
+  }
+  check('WHATSAPP_ACCESS_TOKEN', token, /^\S+$/);
+  check('WHATSAPP_PHONE_NUMBER_ID', phone, /^\d+$/);
+  check('WHATSAPP_DEFAULT_RECIPIENT', to, /^[1-9]\d{6,14}$/);
+  check('WHATSAPP_GRAPH_VERSION', version, /^v\d+\.\d+$/);
+  check('WHATSAPP_TEMPLATE', template, /^[a-z0-9_]+$/);
+  check('WHATSAPP_SITE_URL', origin, /^https:\/\/[a-z0-9.-]+$/i);
+  if (issues.length) return null;
   return {phone,to,recipients,token,template,origin,language:env.WHATSAPP_LANGUAGE || 'ar',
     endpoint:'https://graph.facebook.com/'+version+'/'+phone,
     image:env.WHATSAPP_IMAGE_TEMPLATE,document:env.WHATSAPP_PDF_TEMPLATE};

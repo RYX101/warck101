@@ -119,3 +119,10 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
   await call(lostPath+'/whatsapp',{...manual,attempts:2},409);
   assert.equal((await call(lostPath)).whatsappSecond.attempts,1);
 });
+
+test('WhatsApp setup reports only field names and accepts harmless whitespace',()=>{
+  const issues=[];
+  assert.equal(settings({...env,WHATSAPP_ACCESS_TOKEN:' ',WHATSAPP_PHONE_NUMBER_ID:'bad'},issues),null);
+  assert.deepEqual(issues,[{key:'WHATSAPP_ACCESS_TOKEN',missing:true},{key:'WHATSAPP_PHONE_NUMBER_ID',missing:false}]);
+  assert.equal(settings({...env,WHATSAPP_SITE_URL:' https://example.com/ ',WHATSAPP_TEMPLATE:' collection_notice_ar '}).origin,'https://example.com');
+});

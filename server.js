@@ -424,7 +424,8 @@ app.post('/api/collections/:id/receive', auth, admin, (req,res) => {
   res.json(row);
 });
 
-const wa = settings();
+const waIssues = [];
+const wa = settings(process.env, waIssues);
 const receiptTypes = ['image','document'].filter(type=>wa?.[type]);
 
 function saveAndNotify(data, row, file, retryKey) {
@@ -728,7 +729,7 @@ app.get('/api/collections/:id', auth, (req, res) => {
   const collection = data.collections.find(c => c.id === req.params.id);
   if (!collection) return res.status(404).json({ error: 'السجل غير موجود' });
   if (!canUseStore(req, collection.storeId)) return res.status(403).json({ error: 'لا تملك صلاحية لهذا المحل' });
-  res.json({...collectionDetails(data,[collection])[0],whatsappReady:!!wa});
+  res.json({...collectionDetails(data,[collection])[0],whatsappReady:!!wa,whatsappIssues:currentManager(data,req) ? waIssues : undefined});
 });
 
 app.put('/api/collections/:id', auth, (req, res) => {

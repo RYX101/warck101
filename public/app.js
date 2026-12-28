@@ -311,7 +311,10 @@ function receiptInput() {
 }
 
 function noticeStatus(c) {
-  return ['whatsapp','whatsappSecond'].map(key=>recipientStatus(c,key)).join('');
+  const issues = (c.whatsappIssues || []).map(item =>
+    `<li><bdi dir="ltr">${escapeHtml(item.key)}</bdi> · ${item.missing ? 'القيمة مفقودة' : 'صيغة غير صحيحة'}</li>`).join('');
+  const warning = issues ? `<div class="deleted-notice" role="alert">راجع إعدادات واتساب في Render<ul>${issues}</ul></div>` : '';
+  return warning + ['whatsapp','whatsappSecond'].map(key=>recipientStatus(c,key)).join('');
 }
 
 function recipientStatus(c,key) {
