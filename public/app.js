@@ -336,7 +336,7 @@ async function showCollectionNotice(id) {
       <p>${escapeHtml(c.date)} · ${escapeHtml(shiftLabel(c.shift))}</p>
       <p>وقت التسجيل ${escapeHtml(new Date(c.createdAt).toLocaleString('ar-SA-u-ca-gregory',{timeZone:'Asia/Riyadh'}))}</p>
       <p>الإجمالي ${payMoney(Number(c.cash)+Number(c.network))} · الخرج ${payMoney(c.expense)}</p>
-      ${receiptRows([c])}
+      ${receiptRows([c], false)}
       ${noticeStatus(c)}`);
   } catch(error) { toast(error.message); }
 }
@@ -459,13 +459,15 @@ document.addEventListener('click',buttonGuard.wrap(async event => {
   toast(message);
 }));
 
-function receiptRows(entries = []) {
+function receiptRows(entries = [], showDetails = true) {
   return entries.map(c => {
     const status = c.pendingHandover ? 'بانتظار التسليم' : c.inSafe ? 'أُضيف للصندوق' : c.cash ? 'لا توجد حركة مرتبطة' : 'بدون كاش';
     const details = [c.storeName,c.date,shiftLabel(c.shift),c.collectorUsername || 'غير معروف'].filter(Boolean).join(' · ');
     return `<div class="receipt-row">
       <div><small>${escapeHtml(details)}</small>
         <div>الكاش ${payMoney(c.cash)} · الشبكة ${payMoney(c.network)}</div>
+        ${showDetails && me.role === 'admin' ? `<div><small>رقم العملية <bdi>${escapeHtml(c.id)}</bdi></small>
+          <button type="button" class="secondary" data-wa-view="${escapeHtml(c.id)}">تفاصيل التحصيل</button></div>` : ''}
         <strong class="receipt-state ${c.pendingHandover ? 'waiting' : c.inSafe ? 'paid' : ''}">${status}</strong>
       </div>
       ${c.pendingHandover && me.role === 'admin' ? `<div class="receipt-actions"><button class="primary" data-receive="${escapeHtml(c.id)}" data-store="${escapeHtml(c.storeId)}" data-cash="${Number(c.cash)}" data-details="${escapeHtml(details)}">تم التسليم</button>
