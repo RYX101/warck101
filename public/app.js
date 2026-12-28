@@ -321,10 +321,14 @@ function recipientStatus(c,key) {
     delivered:'تم التسليم على واتساب',read:'تمت القراءة',failed:'فشل الإرسال',upload_failed:'فشل رفع الإيصال',unknown:'تعذّر تأكيد الإرسال'};
   const stalled = n.state==='sending' && Date.now()-Date.parse(n.updatedAt)>60000;
   const text = labels[stalled ? 'unknown' : n.state] || 'قيد التحقق';
-  const retry = (c.whatsappReady ?? dashboardData?.whatsappReady) && ['failed','upload_failed','unconfigured'].includes(n.state);
-  return `<div class="wa-status"><small>واتساب ${n.suffix ? '••••'+escapeHtml(n.suffix) : ''} · ${text}${n.attempts>1?' · تمت إعادة المحاولة':''}${n.code?' · '+Number(n.code):''}</small>
-    <button type="button" class="secondary" data-wa-view="${escapeHtml(c.id)}">تفاصيل وتحديث</button>
-    ${retry ? `<button type="button" class="secondary" data-wa-retry="${escapeHtml(c.id)}" data-target="${key}" data-attempts="${Number(n.attempts)}">${n.attempts?'إعادة المحاولة':'إرسال الآن'}</button>` : ''}</div>`;
+  const uncertain = !n.id && (stalled || n.state === 'unknown');
+  const ready = c.whatsappReady ?? dashboardData?.whatsappReady;
+  const retry = ready && (uncertain || ['failed','upload_failed','unconfigured'].includes(n.state));
+  const reason = {timeout:'انتهت مهلة الاتصال',connection:'تعذّر إكمال طلب الإرسال',response:'رد غير مؤكد من ميتا'}[n.reason];
+  const detail = uncertain ? (reason || 'لم يصل تأكيد للموقع') + (n.httpStatus ? ' (HTTP '+Number(n.httpStatus)+')' : '') : '';
+  return `<div class="wa-status"><small>واتساب ${n.suffix ? '••••'+escapeHtml(n.suffix) : ''} · ${text}${n.attempts>1?' · تمت إعادة المحاولة':''}${n.code?' · '+Number(n.code):''}${detail ? " · "+escapeHtml(detail) : ""}${ready ? "" : " · إعداد واتساب غير مكتمل"}</small>
+    <button type="button" class="secondary" data-wa-view="${escapeHtml(c.id)}">تحديث الحالة</button>
+    ${retry ? `<button type="button" class="secondary" data-wa-retry="${escapeHtml(c.id)}" data-target="${key}" data-risk="${uncertain}" data-suffix="${escapeHtml(n.suffix || '')}" data-attempts="${Number(n.attempts)}">${uncertain?'إعادة إرسال يدوي':n.attempts?'إعادة المحاولة':'إرسال الآن'}</button>` : ''}</div>`;
 }
 
 async function showCollectionNotice(id) {
@@ -346,12 +350,16 @@ document.addEventListener('click',buttonGuard.wrap(async event=>{
   if (!button || me?.role !== 'admin') return;
   const id = button.dataset.waView || button.dataset.waRetry;
   if (button.dataset.waRetry) {
-    if (!confirm('إرسال إشعار نصي للإدارة بدون مرفق؟')) return;
+    const confirmDuplicateRisk = button.dataset.risk === 'true';
+    const warning = confirmDuplicateRisk ? 'قد تكون الرسالة السابقة وصلت. تأكد من عدم وصولها حتى لا تتكرر.\n' : '';
+    if (!confirm(warning + 'إرسال إشعار نصي بدون مرفق للرقم المنتهي بـ ' + button.dataset.suffix + '؟')) return;
     try {
-      await api('/api/collections/'+encodeURIComponent(id)+'/whatsapp',{method:'POST',body:JSON.stringify({target:button.dataset.target,attempts:Number(button.dataset.attempts)})});
+      await api('/api/collections/'+encodeURIComponent(id)+'/whatsapp',{method:'POST',body:JSON.stringify({target:button.dataset.target,confirmDuplicateRisk,attempts:Number(button.dataset.attempts)})});
     } catch(error) { toast(error.message); return; }
   }
   await showCollectionNotice(id);
+  if (button.dataset.waView) toast('تم تحديث الحالة فقط دون إرسال رسالة');
+  else toast('طُلب الإرسال. اضغط تحديث الحالة بعد قليل لمعرفة النتيجة');
 }));
 
 function showDeletionNotices(container, rows = []) {

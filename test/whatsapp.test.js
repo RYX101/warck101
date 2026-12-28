@@ -20,6 +20,7 @@ test('reject missing config, prevent unsafe retries and support media',async()=>
   assert.deepEqual(settings({...env,WHATSAPP_SECOND_RECIPIENT:'+'+env.WHATSAPP_DEFAULT_RECIPIENT}).recipients,{whatsapp:env.WHATSAPP_DEFAULT_RECIPIENT});
   const result=await sendNotice(sample,'test',config,null,async()=>{throw Error('timeout')});
   assert.equal(result.state,'unknown');
+  assert.equal(result.reason,'connection');
   const file=attachment('data:application/pdf;base64,JVBERi0=',config);
   let count=0;
   const sent=await sendNotice(sample,'test',config,file,async(url,opts)=>{
@@ -44,6 +45,7 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
     globalThis.fetch=async(url,opts)=>{
       appendFileSync('calls',opts.body+'\\n');
       if ([2,4].includes(++n)) return Response.json({error:{code:100}},{status:400});
+      if (n===7) throw new Error('connection');
       return Response.json({messages:[{id:'id'+n}]});
     };
   `);
@@ -106,4 +108,14 @@ test('worker and admin submit once, safe receipt does not resend, signed webhook
   assert.match(values[0],/workerA/);
   assert.deepEqual(values.slice(1,4),[store.name,'عميل','50.00']);
   assert.ok(values[10].endsWith('?collection='+row.id));
+
+  const lost=await call('collections',{...draft,submissionId:'lost'},201);
+  const lostPath='collections/'+lost.id;
+  assert.equal((await call(lostPath)).whatsapp.state,'unknown');
+  await call(lostPath+'/whatsapp',{attempts:1},409);
+  const manual={attempts:1,confirmDuplicateRisk:true};
+  await call(lostPath+'/whatsapp',manual);
+  await call(lostPath+'/whatsapp',manual,409);
+  await call(lostPath+'/whatsapp',{...manual,attempts:2},409);
+  assert.equal((await call(lostPath)).whatsappSecond.attempts,1);
 });

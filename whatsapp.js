@@ -7,7 +7,7 @@ export function settings(env = process.env) {
   const second = (env.WHATSAPP_SECOND_RECIPIENT || '').trim().replace(/^\+/, '');
   const recipients = {whatsapp:to};
   if (second !== to && /^[1-9]\d{6,14}$/.test(second)) recipients.whatsappSecond = second;
-  const token = env.WHATSAPP_ACCESS_TOKEN;
+  const token = env.WHATSAPP_ACCESS_TOKEN?.trim();
   const version = env.WHATSAPP_GRAPH_VERSION;
   const template = env.WHATSAPP_TEMPLATE;
   const origin = env.WHATSAPP_SITE_URL || 'https://wark-collections.onrender.com';
@@ -49,7 +49,7 @@ export function message(row, store, config, media) {
     template:{name:media ? config[media.type] : config.template,language:{code:config.language},components}};
 }
 
-// Only retry a confirmed rejection. A lost response may mean Meta already sent the message.
+// Never retry automatically when a response is lost.
 export async function sendNotice(row, store, config, file, request = fetch) {
   const headers = {Authorization:'Bearer '+config.token};
   const post = (path,body,extra={}) => request(config.endpoint+path,{
@@ -68,14 +68,18 @@ export async function sendNotice(row, store, config, file, request = fetch) {
       media = {type:file.type,id:result.id};
     } catch { return {state:'upload_failed'}; }
   }
+  let response;
   try {
-    const response = await post('/messages',JSON.stringify(message(row,store,config,media)),{'Content-Type':'application/json'});
+    response = await post('/messages',JSON.stringify(message(row,store,config,media)),{'Content-Type':'application/json'});
     const result = await response.json();
     if (response.ok && result.messages?.[0]?.id) return {state:'accepted',id:result.messages[0].id};
     if (response.status >= 400 && response.status < 500 && response.status !== 408 && result.error)
       return {state:'failed',code:Number(result.error.code)||undefined};
-  } catch { /* Do not log tokens or customer data. */ }
-  return {state:'unknown'};
+    return {state:'unknown',reason:'response',httpStatus:response.status,code:Number(result?.error?.code)||undefined};
+  } catch (error) {
+    const reason = error.name === 'TimeoutError' ? 'timeout' : response ? 'response' : 'connection';
+    return {state:'unknown',reason,httpStatus:response?.status};
+  }
 }
 
 export function updateStatus(notice, status) {

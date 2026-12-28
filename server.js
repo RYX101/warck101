@@ -458,8 +458,11 @@ app.post('/api/collections/:id/whatsapp',auth,admin,(req,res)=>{
   const row=data.collections.find(c=>c.id===req.params.id);
   if (!row) return res.sendStatus(404);
   const key = req.body.target ?? 'whatsapp';
+  const notice = row[key];
+  const uncertain = notice && !notice.id && (notice.state === 'unknown' ||
+    (notice.state === 'sending' && Date.now()-Date.parse(notice.updatedAt)>60000));
   if (!['whatsapp','whatsappSecond'].includes(key) || !wa.recipients[key] ||
-      !['failed','upload_failed','unconfigured'].includes(row[key]?.state) ||
+      (!['failed','upload_failed','unconfigured'].includes(notice?.state) && !(uncertain && req.body.confirmDuplicateRisk === true)) ||
       (row[key].suffix && row[key].suffix !== wa.recipients[key].slice(-4)) ||
       row[key].attempts !== req.body.attempts)
     return res.status(409).json({error:'حدّث حالة الرسالة قبل إعادة المحاولة'});
